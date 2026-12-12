@@ -1128,9 +1128,10 @@ print("Patched freedreno_devices.py: indirect_multi_binning_quirk (d4fa0bb9)")
 PY_INDIRECT
     git diff e95c868c^ e95c868c | git apply
     echo "Applying scoped 8d91b023 (ir3: Set the descriptor prefetch limit per GPU and per stage)..."
-    git diff 8d91b023^ 8d91b023 -- src/freedreno/common/freedreno_devices.py src/freedreno/ir3/ir3_nir_opt_preamble.c | git apply
+    git diff 8d91b023^ 8d91b023 -- src/freedreno/ir3/ir3_nir_opt_preamble.c | git apply
     python3 - <<'PY_PREFETCH'
 from pathlib import Path
+
 p_di = Path("src/freedreno/common/freedreno_dev_info.h")
 s_di = p_di.read_text(encoding="utf-8")
 old_di = "      bool prefetch_sam_helpers_quirk;\n"
@@ -1143,7 +1144,33 @@ new_di = (
 )
 assert s_di.count(old_di) == 1, "freedreno_dev_info.h prefetch_sam_helpers_quirk anchor mismatch"
 p_di.write_text(s_di.replace(old_di, new_di, 1), encoding="utf-8")
-print("Patched freedreno_dev_info.h: max_desc_prefetches_* (8d91b023)")
+
+p_dv = Path("src/freedreno/common/freedreno_devices.py")
+s_dv = p_dv.read_text(encoding="utf-8")
+old_base = "        prefetch_sam_helpers_quirk = True,\n"
+new_base = (
+    "        prefetch_sam_helpers_quirk = True,\n\n"
+    "        # Measured on a740, a750 and a830 (8d91b023).\n"
+    "        max_desc_prefetches_fs = 16,\n"
+    "        max_desc_prefetches_non_fs = 16,\n"
+    "        max_desc_prefetches_binning_vs = 32,\n"
+)
+assert s_dv.count(old_base) == 1, "freedreno_devices.py a7xx_base prefetch anchor mismatch"
+s_dv = s_dv.replace(old_base, new_base, 1)
+
+old_g1 = "a7xx_gen1 = GPUProps(\n        supports_uav_ubwc = True,\n"
+new_g1 = (
+    "a7xx_gen1 = GPUProps(\n"
+    "        supports_uav_ubwc = True,\n"
+    "        # Measured on a725 (8d91b023).\n"
+    "        max_desc_prefetches_fs = 4,\n"
+    "        max_desc_prefetches_non_fs = 8,\n"
+    "        max_desc_prefetches_binning_vs = 16,\n"
+)
+assert s_dv.count(old_g1) == 1, "freedreno_devices.py a7xx_gen1 prefetch anchor mismatch"
+s_dv = s_dv.replace(old_g1, new_g1, 1)
+p_dv.write_text(s_dv, encoding="utf-8")
+print("Patched freedreno_dev_info.h & freedreno_devices.py: max_desc_prefetches_* (8d91b023)")
 PY_PREFETCH
     echo "Applying scoped b3068ad7f0 (tu: Use SUBPASS_FENCE only on a7xx gen2+)..."
     git diff b3068ad7f0^ b3068ad7f0 -- src/freedreno/vulkan/tu_clear_blit.cc src/freedreno/vulkan/tu_cmd_buffer.cc src/freedreno/vulkan/tu_cmd_buffer.h src/freedreno/vulkan/tu_query_pool.cc | git apply
