@@ -1130,8 +1130,8 @@ PY_INDIRECT
     # Audited A6xx/A7xx stability fixes (Banners-Turnip / StevenMXZ / WinNative):
     # - A7xx gen1 (A720/A725/A730): disable has_early_preamble & has_scalar_predicates (prevents hangs/glitches)
     # - Keep upstream A630/A650 D32S8 EARLY_Z_LATE_Z -> LATE_Z workaround intact (avoids A650 GPU hangs)
-    # Note: Do NOT hardcode enable_tp_ubwc_flag_hint on FD740 — Peanuts Native's vka_driver.c auto-sets
-    # FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=<1|0> to match the device's system driver (v7xx=1, v6xx=0).
+    # Note: Do NOT hardcode enable_tp_ubwc_flag_hint on FD740 — section 3e2 below preserves
+    # TPL1_DBG_ECO_CNTL1.TP_UBWC_FLAG_HINT via KGSL CP_REG_RMW on FD740 to match any system driver.
     python3 - <<'PY'
 import re
 from pathlib import Path
@@ -1587,6 +1587,66 @@ new_cc = (
 assert s_td2.count(old_cc) == 1, "tu_device.cc override_uncached_as_cache_coherent anchor mismatch"
 p_td2.write_text(s_td2.replace(old_cc, new_cc, 1), encoding="utf-8")
 print("Patched tu_device.cc: KGSL IOCOHERENT cached-coherent memory for A722 & A8xx (ARMSX2 6c6e8bc1b6)")
+
+# 3e2. Amphora CP_REG_RMW: on KGSL Adreno 740 (FD740), preserve TPL1_DBG_ECO_CNTL1.TP_UBWC_FLAG_HINT (bit 18)
+#      programmed by the device's Qualcomm system driver instead of overwriting it.
+#      Fixes One UI 7/8 (and OxygenOS 15 / HyperOS) V@0676 Adreno 740 UBWC corruption in a
+#      single universal ZIP without regressing older Android 13/14 A740 devices (bit 18 = 0).
+#      An explicit FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=0/1 still overrides it.
+p_tdh = Path("src/freedreno/vulkan/tu_device.h")
+s_tdh = p_tdh.read_text(encoding="utf-8")
+old_tdh = "   /* Whether allocations can be aligned. */\n   bool has_iova_align;"
+new_tdh = (
+    "   /* Whether allocations can be aligned. */\n"
+    "   bool has_iova_align;\n"
+    "   /* On KGSL FD740, preserve TPL1_DBG_ECO_CNTL1.TP_UBWC_FLAG_HINT set by the system driver. */\n"
+    "   bool preserve_tp_ubwc_flag_hint;"
+)
+assert s_tdh.count(old_tdh) == 1, "tu_device.h preserve_tp_ubwc_flag_hint anchor mismatch"
+p_tdh.write_text(s_tdh.replace(old_tdh, new_tdh, 1), encoding="utf-8")
+
+p_td3 = Path("src/freedreno/vulkan/tu_device.cc")
+s_td3 = p_td3.read_text(encoding="utf-8")
+old_td3 = "   const struct fd_dev_info info = fd_dev_info(&device->dev_id);\n   assert(info.chip);"
+new_td3 = (
+    "   const struct fd_dev_info info = fd_dev_info(&device->dev_id);\n"
+    "   assert(info.chip);\n"
+    "   const char *fd_features = os_get_option(\"FD_DEV_FEATURES\");\n"
+    "   device->preserve_tp_ubwc_flag_hint =\n"
+    "      is_kgsl(instance) && strcmp(fd_name, \"FD740\") == 0 &&\n"
+    "      !(fd_features && strstr(fd_features, \"enable_tp_ubwc_flag_hint\"));"
+)
+assert s_td3.count(old_td3) == 1, "tu_device.cc preserve_tp_ubwc_flag_hint anchor mismatch"
+p_td3.write_text(s_td3.replace(old_td3, new_td3, 1), encoding="utf-8")
+
+p_cmd_rmw = Path("src/freedreno/vulkan/tu_cmd_buffer.cc")
+s_cmd_rmw = p_cmd_rmw.read_text(encoding="utf-8")
+old_rmw = (
+    "         case REG_A6XX_TPL1_DBG_ECO_CNTL1:\n"
+    "            value = (value & ~A6XX_TPL1_DBG_ECO_CNTL1_TP_UBWC_FLAG_HINT) |\n"
+    "                    (phys_dev->info->props.enable_tp_ubwc_flag_hint\n"
+    "                        ? A6XX_TPL1_DBG_ECO_CNTL1_TP_UBWC_FLAG_HINT\n"
+    "                        : 0);\n"
+    "            break;"
+)
+new_rmw = (
+    "         case REG_A6XX_TPL1_DBG_ECO_CNTL1:\n"
+    "            if (phys_dev->preserve_tp_ubwc_flag_hint) {\n"
+    "               tu_pkt7(cs, CP_REG_RMW, 3)\n"
+    "                  .add(CP_REG_RMW_0(.dst_reg = REG_A6XX_TPL1_DBG_ECO_CNTL1))\n"
+    "                  .add((uint32_t)A6XX_TPL1_DBG_ECO_CNTL1_TP_UBWC_FLAG_HINT)\n"
+    "                  .add((uint32_t)(value & ~A6XX_TPL1_DBG_ECO_CNTL1_TP_UBWC_FLAG_HINT));\n"
+    "               continue;\n"
+    "            }\n"
+    "            value = (value & ~A6XX_TPL1_DBG_ECO_CNTL1_TP_UBWC_FLAG_HINT) |\n"
+    "                    (phys_dev->info->props.enable_tp_ubwc_flag_hint\n"
+    "                        ? A6XX_TPL1_DBG_ECO_CNTL1_TP_UBWC_FLAG_HINT\n"
+    "                        : 0);\n"
+    "            break;"
+)
+assert s_cmd_rmw.count(old_rmw) == 1, "tu_cmd_buffer.cc TPL1_DBG_ECO_CNTL1 anchor mismatch"
+p_cmd_rmw.write_text(s_cmd_rmw.replace(old_rmw, new_rmw, 1), encoding="utf-8")
+print("Patched FD740 KGSL CP_REG_RMW: preserve TPL1_DBG_ECO_CNTL1.TP_UBWC_FLAG_HINT (One UI / universal)")
 PY
 
 # 3f. ARMSX2 5f28b1d723: keep grown command-stream BOs across tu_cs_reset() (auto-freed after 128 recordings)
@@ -1937,7 +1997,7 @@ VK_PATCH="$(grep -E '^#define VK_HEADER_VERSION ' include/vulkan/vulkan_core.h |
 DRIVER_VER="Vulkan 1.4.${VK_PATCH:-367}"
 ZIP_NAME="${PKG_PREFIX}-${MESA_VER}-${GITHASH}.zip"
 
-LIB_NAME="vulkan.ad0xxx.so"
+LIB_NAME="libvulkan_freedreno.so"
 OUT_STAGE="${WORKDIR}/pkg-${VARIANT}"
 rm -rf "${OUT_STAGE}"
 mkdir -p "${OUT_STAGE}"

@@ -24,7 +24,7 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
 * **GPU clock floor fix:** Adds `KGSL_CONTEXT_PWR_CONSTRAINT` (with fallback) in `kgsl_submitqueue_new()` so Peanuts Native's `DM_VK_GPU_FLOOR` (`KGSL_PROP_PWR_CONSTRAINT`) raises GPU clocks natively without root
 
-* **Adreno 740 UBWC auto-hint compatibility:** Packaged as `vulkan.ad0xxx.so` (matching `DT_SONAME`) so Peanuts Native's `vka_driver.c` automatically sets `FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=<1|0>` to match the device's system driver
+* **Universal One UI / Adreno 740 UBWC compatibility:** Preserves `TPL1_DBG_ECO_CNTL1.TP_UBWC_FLAG_HINT` via KGSL `CP_REG_RMW` on Adreno 740 (`FD740`) and packages as `libvulkan_freedreno.so` so a single ZIP works on both One UI 7/8 (`V@0676`) and older Android 13/14 Adreno 740 devices with zero environment variables
 
 * **Small-GMEM sysmem default:** Defaults to `sysmem` (`disable_gmem = True`) on **Adreno 710 / 720 / 722** and **Adreno 810 / 812 / 829** to fix GMEM flicker and binning stalls (overridable per-game with `TU_DEBUG=gmem`)
 
