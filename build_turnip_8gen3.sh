@@ -1085,6 +1085,7 @@ else
       71b1ea6361 # ir3/cf: only fold when all uses convert to the same size
       d1ceff6dcc # ir3: Add missing icsel_eqz to lower_bit_size
       c0eb605afd # ir3/sched: order kills after bary.f's with DAG edges
+      0bcc50d880 # tu: Emit GPU-patched vis stream packets into IB2s (fixes secondary/simultaneous GMEM faults)
     )
     for sha in "${CHERRY_PICKS[@]}"; do
       echo "Cherry-picking ${sha}..."
@@ -1144,6 +1145,36 @@ assert s_di.count(old_di) == 1, "freedreno_dev_info.h prefetch_sam_helpers_quirk
 p_di.write_text(s_di.replace(old_di, new_di, 1), encoding="utf-8")
 print("Patched freedreno_dev_info.h: max_desc_prefetches_* (8d91b023)")
 PY_PREFETCH
+    echo "Applying scoped b3068ad7f0 (tu: Use SUBPASS_FENCE only on a7xx gen2+)..."
+    git diff b3068ad7f0^ b3068ad7f0 -- src/freedreno/vulkan/tu_clear_blit.cc src/freedreno/vulkan/tu_cmd_buffer.cc src/freedreno/vulkan/tu_cmd_buffer.h src/freedreno/vulkan/tu_query_pool.cc | git apply
+    python3 - <<'PY_SUBPASS_FENCE'
+from pathlib import Path
+
+p_di = Path("src/freedreno/common/freedreno_dev_info.h")
+s_di = p_di.read_text(encoding="utf-8")
+old_di = "      /* On a750+ SUBPASS_FENCE also implicitly does CCU_RESOLVE_CLEAN */\n      bool subpass_fence_cleans_resolve;\n"
+new_di = (
+    "      /* Whether SUBPASS_FENCE can be used as a lighter-weight GMEM-only\n"
+    "       * UCHE invalidate and slice-local wait for by-region barriers (MR !47178 / b3068ad7f0).\n"
+    "       */\n"
+    "      bool has_subpass_fence;\n\n"
+    "      /* On a750+ SUBPASS_FENCE also implicitly does CCU_RESOLVE_CLEAN */\n"
+    "      bool subpass_fence_cleans_resolve;\n"
+)
+assert s_di.count(old_di) == 1, "freedreno_dev_info.h subpass_fence anchor mismatch"
+p_di.write_text(s_di.replace(old_di, new_di, 1), encoding="utf-8")
+
+p_dv = Path("src/freedreno/common/freedreno_devices.py")
+s_dv = p_dv.read_text(encoding="utf-8")
+old_dv = "        has_implicit_fragface_fragcoord_ij_linear = True,\n"
+new_dv = (
+    "        has_implicit_fragface_fragcoord_ij_linear = True,\n"
+    "        has_subpass_fence = True,\n"
+)
+assert s_dv.count(old_dv) == 2, "freedreno_devices.py a7xx_gen2/gen3 anchor mismatch"
+p_dv.write_text(s_dv.replace(old_dv, new_dv), encoding="utf-8")
+print("Patched freedreno_dev_info.h & freedreno_devices.py: has_subpass_fence on a7xx gen2+ (b3068ad7f0)")
+PY_SUBPASS_FENCE
 
     # Audited A6xx/A7xx stability fixes (Banners-Turnip / StevenMXZ / WinNative):
     # - A7xx gen1 (A720/A725/A730): disable has_early_preamble & has_scalar_predicates (prevents hangs/glitches)
