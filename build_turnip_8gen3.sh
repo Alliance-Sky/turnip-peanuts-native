@@ -1126,6 +1126,24 @@ p.write_text(s, encoding="utf-8")
 print("Patched freedreno_devices.py: indirect_multi_binning_quirk (d4fa0bb9)")
 PY_INDIRECT
     git diff e95c868c^ e95c868c | git apply
+    echo "Applying scoped 8d91b023 (ir3: Set the descriptor prefetch limit per GPU and per stage)..."
+    git diff 8d91b023^ 8d91b023 -- src/freedreno/common/freedreno_devices.py src/freedreno/ir3/ir3_nir_opt_preamble.c | git apply
+    python3 - <<'PY_PREFETCH'
+from pathlib import Path
+p_di = Path("src/freedreno/common/freedreno_dev_info.h")
+s_di = p_di.read_text(encoding="utf-8")
+old_di = "      bool prefetch_sam_helpers_quirk;\n"
+new_di = (
+    "      bool prefetch_sam_helpers_quirk;\n\n"
+    "      /* Per-GPU, per-stage descriptor prefetch limits (MR !46648 / 8d91b023). */\n"
+    "      uint32_t max_desc_prefetches_fs;\n"
+    "      uint32_t max_desc_prefetches_non_fs;\n"
+    "      uint32_t max_desc_prefetches_binning_vs;\n"
+)
+assert s_di.count(old_di) == 1, "freedreno_dev_info.h prefetch_sam_helpers_quirk anchor mismatch"
+p_di.write_text(s_di.replace(old_di, new_di, 1), encoding="utf-8")
+print("Patched freedreno_dev_info.h: max_desc_prefetches_* (8d91b023)")
+PY_PREFETCH
 
     # Audited A6xx/A7xx stability fixes (Banners-Turnip / StevenMXZ / WinNative):
     # - A7xx gen1 (A720/A725/A730): disable has_early_preamble & has_scalar_predicates (prevents hangs/glitches)
