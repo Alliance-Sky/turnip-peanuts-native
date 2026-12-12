@@ -1861,6 +1861,194 @@ index 4c1bef2f863..b58a3750e1e 100644
  
 ARMSX2_CS_BO_PATCH
 
+# 3g. ARMSX2 bc093ad + 548e08f: skip unchanged dynamic-state groups in vk_dynamic_graphics_state_copy()
+#     (bit-for-bit identical destination + dirty bits; cuts CPU overhead on frequent vkCmdBindPipeline)
+echo "Applying ARMSX2 bc093ad+548e08f (skip unchanged groups in vk_dynamic_graphics_state_copy)..."
+git apply <<'ARMSX2_DYN_COPY_PATCH'
+diff --git a/src/vulkan/runtime/vk_graphics_state.c b/src/vulkan/runtime/vk_graphics_state.c
+index f772d43..5bf6727 100644
+--- a/src/vulkan/runtime/vk_graphics_state.c
++++ b/src/vulkan/runtime/vk_graphics_state.c
+@@ -1,5 +1,7 @@
+ #include "vk_graphics_state.h"
+ 
++#include <math.h>
++
+ #include "vk_alloc.h"
+ #include "vk_android.h"
+ #include "vk_command_buffer.h"
+@@ -2203,6 +2205,26 @@ vk_dynamic_graphics_state_fill(struct vk_dynamic_graphics_state *dyn,
+    }                                                              \
+ } while(0)
+ 
++/* Byte equality for the small fixed-size substructures below, in 8-byte words so
++ * the compiler unrolls it inline instead of calling memcmp.
++ */
++static inline bool
++dyn_bytes_equal(const void *a, const void *b, size_t size)
++{
++   const uint8_t *pa = a, *pb = b;
++   uint64_t diff = 0;
++   size_t i = 0;
++   for (; i + 8 <= size; i += 8) {
++      uint64_t wa, wb;
++      memcpy(&wa, pa + i, 8);
++      memcpy(&wb, pb + i, 8);
++      diff |= wa ^ wb;
++   }
++   for (; i < size; i++)
++      diff |= pa[i] ^ pb[i];
++   return diff == 0;
++}
++
+ void
+ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
+                                const struct vk_dynamic_graphics_state *src)
+@@ -2219,6 +2241,16 @@ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
+ #define COPY_IF_SET(STATE, state) \
+    if (IS_SET_IN_SRC(STATE)) SET_DYN_VALUE(dst, STATE, state, src->state)
+ 
++   /* Pipelines bound back to back usually carry the same values for most of
++    * the states below, so most of this function's compares find nothing to
++    * do.  Where a group's bytes are identical in src and dst, the group is
++    * skipped: every per-member copy in it would write the value dst already
++    * holds, and the set and dirty bits it would have set for a state dst did
++    * not have yet are set by the loop at the end of this function anyway.
++    * Bytes that differ, padding included, only send a group down the normal
++    * path.  NaN floats are excluded, because NaN != NaN makes the normal path
++    * mark dirty even when the bits match.
++    */
+    if (IS_SET_IN_SRC(VI)) {
+       assert(dst->vi != NULL);
+       COPY_MEMBER(VI, vi->bindings_valid);
+@@ -2250,34 +2282,63 @@ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
+    COPY_IF_SET(TS_PATCH_CONTROL_POINTS, ts.patch_control_points);
+    COPY_IF_SET(TS_DOMAIN_ORIGIN, ts.domain_origin);
+ 
+-   COPY_IF_SET(VP_VIEWPORT_COUNT, vp.viewport_count);
++   /* The viewport and scissor arrays keep their own path: they are usually
++    * dynamic, so their contents differ between src and dst.
++    */
++   const bool vp_scalars_unchanged =
++      dst->vp.viewport_count == src->vp.viewport_count &&
++      dst->vp.scissor_count == src->vp.scissor_count &&
++      dst->vp.depth_clip_negative_one_to_one ==
++         src->vp.depth_clip_negative_one_to_one &&
++      dst->vp.depth_clamp_mode == src->vp.depth_clamp_mode &&
++      dyn_bytes_equal(&dst->vp.depth_clamp_range, &src->vp.depth_clamp_range,
++                      sizeof(src->vp.depth_clamp_range)) &&
++      !isnan(src->vp.depth_clamp_range.minDepthClamp) &&
++      !isnan(src->vp.depth_clamp_range.maxDepthClamp);
++
++   if (!vp_scalars_unchanged)
++      COPY_IF_SET(VP_VIEWPORT_COUNT, vp.viewport_count);
+    if (IS_SET_IN_SRC(VP_VIEWPORTS)) {
+       assert(IS_SET_IN_SRC(VP_VIEWPORT_COUNT));
+       COPY_ARRAY(VP_VIEWPORTS, vp.viewports, src->vp.viewport_count);
+    }
+ 
+-   COPY_IF_SET(VP_SCISSOR_COUNT, vp.scissor_count);
++   if (!vp_scalars_unchanged)
++      COPY_IF_SET(VP_SCISSOR_COUNT, vp.scissor_count);
+    if (IS_SET_IN_SRC(VP_SCISSORS)) {
+       assert(IS_SET_IN_SRC(VP_SCISSOR_COUNT));
+       COPY_ARRAY(VP_SCISSORS, vp.scissors, src->vp.scissor_count);
+    }
+ 
+-   COPY_IF_SET(VP_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE,
+-               vp.depth_clip_negative_one_to_one);
++   if (!vp_scalars_unchanged)
++      COPY_IF_SET(VP_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE,
++                  vp.depth_clip_negative_one_to_one);
+ 
+-   if (IS_SET_IN_SRC(VP_DEPTH_CLAMP_RANGE)) {
++   if (!vp_scalars_unchanged && IS_SET_IN_SRC(VP_DEPTH_CLAMP_RANGE)) {
+       COPY_MEMBER(VP_DEPTH_CLAMP_RANGE, vp.depth_clamp_mode);
+       COPY_MEMBER(VP_DEPTH_CLAMP_RANGE, vp.depth_clamp_range.minDepthClamp);
+       COPY_MEMBER(VP_DEPTH_CLAMP_RANGE, vp.depth_clamp_range.maxDepthClamp);
+    }
+ 
++   const bool dr_unchanged =
++      dyn_bytes_equal(&dst->dr, &src->dr, sizeof(src->dr));
++   if (!dr_unchanged) {
+    COPY_IF_SET(DR_ENABLE, dr.enable);
+    COPY_IF_SET(DR_MODE, dr.mode);
+    if (IS_SET_IN_SRC(DR_RECTANGLES)) {
+       COPY_MEMBER(DR_RECTANGLES, dr.rectangle_count);
+       COPY_ARRAY(DR_RECTANGLES, dr.rectangles, src->dr.rectangle_count);
+    }
++   }
+ 
++   const bool rs_unchanged =
++      dyn_bytes_equal(&dst->rs, &src->rs, sizeof(src->rs)) &&
++      !isnan(src->rs.extra_primitive_overestimation_size) &&
++      !isnan(src->rs.depth_bias.constant_factor) &&
++      !isnan(src->rs.depth_bias.clamp) &&
++      !isnan(src->rs.depth_bias.slope_factor) &&
++      !isnan(src->rs.line.width);
++   if (!rs_unchanged) {
+    COPY_IF_SET(RS_RASTERIZER_DISCARD_ENABLE, rs.rasterizer_discard_enable);
+    COPY_IF_SET(RS_DEPTH_CLAMP_ENABLE, rs.depth_clamp_enable);
+    COPY_IF_SET(RS_DEPTH_CLIP_ENABLE, rs.depth_clip_enable);
+@@ -2301,17 +2362,27 @@ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
+    COPY_IF_SET(RS_LINE_STIPPLE_ENABLE, rs.line.stipple.enable);
+    COPY_IF_SET(RS_LINE_STIPPLE, rs.line.stipple.factor);
+    COPY_IF_SET(RS_LINE_STIPPLE, rs.line.stipple.pattern);
++   }
+ 
++   if (!dyn_bytes_equal(&dst->fsr, &src->fsr, sizeof(src->fsr))) {
+    COPY_IF_SET(FSR, fsr.fragment_size.width);
+    COPY_IF_SET(FSR, fsr.fragment_size.height);
+    COPY_IF_SET(FSR, fsr.combiner_ops[0]);
+    COPY_IF_SET(FSR, fsr.combiner_ops[1]);
++   }
+ 
++   /* Everything in ms before the sample locations pointer, which differs
++    * between src and dst by construction and keeps its own path.
++    */
++   if (!dyn_bytes_equal(&dst->ms, &src->ms,
++                        offsetof(struct vk_dynamic_graphics_state, ms.sample_locations) -
++                        offsetof(struct vk_dynamic_graphics_state, ms))) {
+    COPY_IF_SET(MS_RASTERIZATION_SAMPLES, ms.rasterization_samples);
+    COPY_IF_SET(MS_SAMPLE_MASK, ms.sample_mask);
+    COPY_IF_SET(MS_ALPHA_TO_COVERAGE_ENABLE, ms.alpha_to_coverage_enable);
+    COPY_IF_SET(MS_ALPHA_TO_ONE_ENABLE, ms.alpha_to_one_enable);
+    COPY_IF_SET(MS_SAMPLE_LOCATIONS_ENABLE, ms.sample_locations_enable);
++   }
+ 
+    if (IS_SET_IN_SRC(MS_SAMPLE_LOCATIONS)) {
+       assert(dst->ms.sample_locations != NULL);
+@@ -2333,6 +2404,10 @@ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
+       COPY_MEMBER(DS_DEPTH_BOUNDS_TEST_BOUNDS, ds.depth.bounds_test.max);
+    }
+ 
++   const bool stencil_unchanged =
++      dyn_bytes_equal(&dst->ds.stencil, &src->ds.stencil,
++                      sizeof(src->ds.stencil));
++   if (!stencil_unchanged) {
+    COPY_IF_SET(DS_STENCIL_TEST_ENABLE, ds.stencil.test_enable);
+    if (IS_SET_IN_SRC(DS_STENCIL_OP)) {
+       COPY_MEMBER(DS_STENCIL_OP, ds.stencil.front.op.fail);
+@@ -2356,6 +2431,7 @@ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
+       COPY_MEMBER(DS_STENCIL_REFERENCE, ds.stencil.front.reference);
+       COPY_MEMBER(DS_STENCIL_REFERENCE, ds.stencil.back.reference);
+    }
++   }
+ 
+    COPY_IF_SET(CB_LOGIC_OP_ENABLE, cb.logic_op_enable);
+    COPY_IF_SET(CB_LOGIC_OP, cb.logic_op);
+@@ -2399,7 +2475,8 @@ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
+ 
+    COPY_IF_SET(RP_ATTACHMENTS, rp.attachments);
+ 
+-   if (IS_SET_IN_SRC(INPUT_ATTACHMENT_MAP)) {
++   if (IS_SET_IN_SRC(INPUT_ATTACHMENT_MAP) &&
++       !dyn_bytes_equal(&dst->ial, &src->ial, sizeof(src->ial))) {
+       COPY_MEMBER(INPUT_ATTACHMENT_MAP, ial.color_attachment_count);
+       COPY_ARRAY(INPUT_ATTACHMENT_MAP, ial.color_map,
+                  MESA_VK_MAX_COLOR_ATTACHMENTS);
+ARMSX2_DYN_COPY_PATCH
+
 # 4. NDK r29 compatibility fixes
 sed -i 's/typedef const native_handle_t\* buffer_handle_t;/typedef void\* buffer_handle_t;/g' include/android_stub/cutils/native_handle.h || true
 sed -i 's/, hnd->handle/, (void \*)hnd->handle/g' src/util/u_gralloc/u_gralloc_fallback.c || true
