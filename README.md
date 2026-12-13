@@ -16,7 +16,7 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
   * **GPUs:** Snapdragon 8 Elite (Adreno 830/831), 8 Elite Gen 5 (840), 8s Gen 4 (825), 7s Gen 3 / 7s Gen 4 / 6 Gen 4 (810/812), Adreno 829
 
-  * **Base:** Upstream Mesa `27.0.0-devel` (`b6d490eaa1`, native Adreno 8xx support) + 18 audited `tu`/`kgsl`/`a8xx`/`ir3` patches + Peanuts Native tunings
+  * **Base:** Upstream Mesa `27.0.0-devel` (`b6d490eaa1`, native Adreno 8xx support) + 17 audited `tu`/`kgsl`/`a8xx`/`ir3` patches + Peanuts Native tunings
 
   * **Flags:** `-O3 -march=armv8.6-a+fp16+dotprod -mtune=cortex-x4 -fno-plt -fno-math-errno -fno-trapping-math -fno-rtti -flto=full -Wl,-O3,--lto-O3,-Bsymbolic-functions,--icf=safe,--gc-sections,--as-needed` (`SDK_VER=34` / `minApi: 34`, no SVE/SVE2)
 

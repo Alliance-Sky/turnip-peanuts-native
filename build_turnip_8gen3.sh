@@ -934,56 +934,7 @@ A8XX_VBO_PATCH
      */
 A8XX_IB_CACHE_PATCH
 
-    # StevenMXZ/WN-Turnip: request UBWC-compressed Android 14-16 swapchains on A8XX
-    # via VkAndroidHardwareBufferUsageANDROID (0x10000000 vendor usage bit, skipped on CPU access)
-    python3 - <<'PY'
-from pathlib import Path
-
-p_va = Path("src/vulkan/runtime/vk_android.c")
-s_va = p_va.read_text(encoding="utf-8")
-old_va = (
-    "   ahb_usage_props =\n"
-    "      vk_find_struct(props->pNext, ANDROID_HARDWARE_BUFFER_USAGE_ANDROID);\n"
-    "   if (ahb_usage_props)\n"
-    "      ahb_usage_props->androidHardwareBufferUsage = ahb_usage;"
-)
-new_va = (
-    "   ahb_usage_props =\n"
-    "      vk_find_struct(props->pNext, ANDROID_HARDWARE_BUFFER_USAGE_ANDROID);\n"
-    "   if (ahb_usage_props) {\n"
-    "      uint64_t wn_ahb_usage = ahb_usage;\n"
-    "      if (!(wn_ahb_usage & (AHARDWAREBUFFER_USAGE_CPU_READ_MASK |\n"
-    "                            AHARDWAREBUFFER_USAGE_CPU_WRITE_MASK)))\n"
-    "         wn_ahb_usage |= pdevice->ahb_vendor_usage_compressed;\n"
-    "      ahb_usage_props->androidHardwareBufferUsage = wn_ahb_usage;\n"
-    "   }"
-)
-assert s_va.count(old_va) == 1, "vk_android.c AHB usage anchor mismatch"
-p_va.write_text(s_va.replace(old_va, new_va, 1), encoding="utf-8")
-
-p_vp = Path("src/vulkan/runtime/vk_physical_device.h")
-s_vp = p_vp.read_text(encoding="utf-8")
-old_vp = "   const struct vk_pipeline_cache_object_ops *const *pipeline_cache_import_ops;\n};"
-new_vp = (
-    "   const struct vk_pipeline_cache_object_ops *const *pipeline_cache_import_ops;\n\n"
-    "   uint64_t ahb_vendor_usage_compressed;\n};"
-)
-assert s_vp.count(old_vp) == 1, "vk_physical_device.h anchor mismatch"
-p_vp.write_text(s_vp.replace(old_vp, new_vp, 1), encoding="utf-8")
-
-p_td = Path("src/freedreno/vulkan/tu_device.cc")
-s_td = p_td.read_text(encoding="utf-8")
-old_td = "   device->vk.supported_sync_types = device->sync_types;"
-new_td = (
-    "   device->vk.supported_sync_types = device->sync_types;\n\n"
-    "   if (device->info->chip == A8XX)\n"
-    "      device->vk.ahb_vendor_usage_compressed = 0x10000000ull;"
-)
-assert s_td.count(old_td) == 1, "tu_device.cc supported_sync_types anchor mismatch"
-p_td.write_text(s_td.replace(old_td, new_td, 1), encoding="utf-8")
-print("Patched (Gen8): Android 14-16 UBWC swapchain usage bit (0x10000000) for A8XX")
-PY
-    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +18 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +17 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +KGSL pwr-constraint."
   fi
