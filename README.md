@@ -48,6 +48,11 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
 * **GPU-bound low-end Adreno 6xx (e.g. Adreno 619):** Switch **Game settings → Upscaler** from `SGSR 1` to `Bilinear` or `Nearest neighbor`, and test `DM_VK_CHUNK_PASS=0`, `DM_VK_CHUNK=600`, or `DM_VK_OCCLUSION=0` in **Extra environment**.
 
+## Documentation
+
+* **Users:** See [`USER_GUIDE.md`](USER_GUIDE.md) for GPU-to-ZIP selection, Peanuts Native setup tips, and bug-reporting instructions.
+* **Maintainers / Developers:** See [`CONTRIBUTING.md`](CONTRIBUTING.md) for hard build invariants, Mesa bump checklists, CI staging rules, and rollback steps.
+
 ## Credits
 
 * **Alliance Sky** — Repository owner, build maintainer, Peanuts Native tunings, and Snapdragon 8 Gen 3 (Adreno 750) PGO profile data
