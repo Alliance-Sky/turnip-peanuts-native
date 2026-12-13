@@ -8,7 +8,7 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
   * **GPUs:** Snapdragon 8 Gen 3 (750), 8s Gen 3 (735), 8 Gen 2 / G3x Gen 2 (740/A32), 8 Gen 1 / 8+ Gen 1 (730), 7+ Gen 2/3 (725/732), 7 Gen 4 / Q7790 (722), 7 Gen 3 (720), 6 Gen 1 / 7s Gen 2 / 6 Gen 3 (710), 865/870/888 (650/660)
 
-  * **Base:** Mesa `2648b2059f` (`Turnip 27.0.0-R2`, verified clean on Adreno 7xx in Peanuts Native `KnownDrivers.java`) + 100 audited upstream `tu`/`ir3`/`nir` & A722 stability, perf & occlusion-query patches
+  * **Base:** Mesa `2648b2059f` (`Turnip 27.0.0-R2`, verified clean on Adreno 7xx in Peanuts Native `KnownDrivers.java`) + 99 audited upstream `tu`/`ir3`/`nir` & A722 stability, perf & occlusion-query patches
 
   * **Flags:** `-O3 -march=armv8.2-a+fp16+dotprod -mtune=cortex-x4 -fno-plt -fno-math-errno -fno-trapping-math -fno-rtti -flto=full -Wl,-O3,--lto-O3,-Bsymbolic-functions,--icf=safe,--gc-sections,--as-needed` (`SDK_VER=31` / `minApi: 31`)
 
@@ -24,7 +24,7 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
 * **GPU clock floor fix:** Adds `KGSL_CONTEXT_PWR_CONSTRAINT` (with fallback) in `kgsl_submitqueue_new()` so Peanuts Native's `DM_VK_GPU_FLOOR` (`KGSL_PROP_PWR_CONSTRAINT`) raises GPU clocks natively without root
 
-* **Universal One UI / Adreno 740 UBWC compatibility:** Preserves `TPL1_DBG_ECO_CNTL1.TP_UBWC_FLAG_HINT` via KGSL `CP_REG_RMW` on Adreno 740 (`FD740`) and packages as `libvulkan_freedreno.so` so a single ZIP works on both One UI 7/8 (`V@0676`) and older Android 13/14 Adreno 740 devices with zero environment variables
+* **Adreno 740 UBWC compatibility:** Packaged as `vulkan.ad0xxx.so` without hardcoding `enable_tp_ubwc_flag_hint`, so Peanuts Native's `vka_driver.c` auto-detects the device's Qualcomm system driver (`V@ >= 700` → `1`, `V@ < 700` → `0`) and avoids UBWC corruption / second-screen flicker on `V@0676` devices (e.g. AYN Thor Max)
 
 * **Small-GMEM sysmem default:** Defaults to `sysmem` (`disable_gmem = True`) on **Adreno 710 / 720 / 722** and **Adreno 810 / 812 / 829** to fix GMEM flicker and binning stalls (overridable per-game with `TU_DEBUG=gmem`)
 
