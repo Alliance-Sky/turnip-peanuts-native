@@ -1037,6 +1037,17 @@ else
       d1ceff6dcc # ir3: Add missing icsel_eqz to lower_bit_size
       c0eb605afd # ir3/sched: order kills after bary.f's with DAG edges
       0bcc50d880 # tu: Emit GPU-patched vis stream packets into IB2s (fixes secondary/simultaneous GMEM faults)
+      # Additional 10 audited zero-risk ir3/tu/vulkan-runtime perf & stability cherry-picks
+      d1e58e6a12 # nir: Add has_imad16 and has_imad8 options and imad fusion rules (prereq for dbb6d6d9)
+      dbb6d6d963 # ir3: fuse 8/16bit imad
+      b2b2bfc013 # nir: Add a lowering for find_lsb with ufind_msb_rev and bitfield_reverse (prereq for ed2c40e6)
+      ed2c40e6e7 # ir3: Use NIR lowering for find_lsb instead of home-rolled
+      b5578b09a8 # vulkan/runtime: Return both aspects in DS feedback loops helper (Turnip LRZ stencil feedback loop)
+      5755e59f03 # vulkan: ignore cbAttachmentCount when needed (dynamic color blend crash/OOB fix)
+      ed5259cc0f # vulkan/graphics_state: fix replacing incomplete render pass state (GPL rendering fix)
+      6a26bd5032 # vulkan: fix rasterization order access tracking (prevent sticky ROA bits)
+      793bc53b92 # tu: Update input attachment idx when MSRTSS internal is used
+      c035bdfaa1 # vulkan/android: Force linear for depth AHBs when compression disabled
     )
     for sha in "${CHERRY_PICKS[@]}"; do
       echo "Cherry-picking ${sha}..."
@@ -1048,6 +1059,22 @@ else
     git diff 51b547df^ 51b547df -- src/freedreno/vulkan/tu_clear_blit.cc | git apply
     echo "Applying scoped cd30db68fc (util/u_idalloc: keep sparse allocations inside their segment)..."
     git diff cd30db68fc^ cd30db68fc -- src/util/u_idalloc.c | git apply
+    echo "Applying scoped c9ce420e (vulkan: fix lookup of VkRenderingAttachmentLocationInfo)..."
+    git diff c9ce420e^ c9ce420e -- src/vulkan/runtime/vk_render_pass.c | git apply
+    echo "Applying 4381ad6f (ir3: disable imul -> umul_16x16 so umul24 fuses to umad24)..."
+    python3 - <<'PY_UMUL16'
+from pathlib import Path
+p_c = Path("src/freedreno/ir3/ir3_compiler.c")
+s_c = p_c.read_text(encoding="utf-8")
+old_u16 = "   .has_umul_16x16 = true,\n"
+new_u16 = (
+    "   /* umul24 can be fused to umad24 (4381ad6f); umul_16x16 cannot. */\n"
+    "   .has_umul_16x16 = false,\n"
+)
+assert s_c.count(old_u16) == 1, "ir3_compiler.c has_umul_16x16 anchor mismatch"
+p_c.write_text(s_c.replace(old_u16, new_u16, 1), encoding="utf-8")
+print("Patched ir3_compiler.c: .has_umul_16x16 = false (4381ad6f)")
+PY_UMUL16
     echo "Applying upstream MR !47005 d4fa0bb9 + e95c868c (a6xx gen1/gen2 CP_DRAW_INDIRECT_MULTI GMEM hang fix)..."
     git diff d4fa0bb9^ d4fa0bb9 -- src/freedreno/common/freedreno_dev_info.h src/freedreno/vulkan/tu_cmd_buffer.cc | git apply
     python3 - <<'PY_INDIRECT'
@@ -1539,7 +1566,7 @@ assert s_at.count(old_at) == 1, "tu_autotune.cc gmem_bandwidth anchor mismatch"
 p_at.write_text(s_at.replace(old_at, new_at, 1), encoding="utf-8")
 print("Patched: Droid-Deck autotune_bandwidth (11 -> 10)")
 PY
-    CHERRY_NOTE=" +99 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" +111 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" +KGSL pwr-constraint."
   fi
