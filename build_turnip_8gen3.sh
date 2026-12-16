@@ -943,7 +943,7 @@ A8XX_VBO_PATCH
      */
 A8XX_IB_CACHE_PATCH
 
-    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +20 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +22 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +KGSL pwr-constraint."
   fi
@@ -1600,11 +1600,165 @@ assert s_at.count(old_at) == 1, "tu_autotune.cc gmem_bandwidth anchor mismatch"
 p_at.write_text(s_at.replace(old_at, new_at, 1), encoding="utf-8")
 print("Patched: Droid-Deck autotune_bandwidth (11 -> 10)")
 PY
-    CHERRY_NOTE=" +133 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" +135 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" +KGSL pwr-constraint."
   fi
 fi
+
+# 3b. Shared audited A6xx/A7xx + A8xx perf patches:
+#     - ir3/sched: prefer lower live_effect() in choose_instr_inc() (TU_IR3_SCHED_LOWER_LIVE, default true)
+#     - tu: spec-safe vertex buffer binding deduplication (TU_VB_DEDUP, default true)
+python3 - <<'PY_SHARED_PERF'
+from pathlib import Path
+
+# 1) ir3_sched.c: prefer lower live register effect when pressure increases
+p_sc = Path("src/freedreno/ir3/ir3_sched.c")
+s_sc = p_sc.read_text(encoding="utf-8")
+old_inc = '#include "util/u_math.h"\n'
+new_inc = (
+    '#include "util/u_debug.h"\n'
+    '#include "util/u_math.h"\n'
+    '\n'
+    'DEBUG_GET_ONCE_BOOL_OPTION(tu_ir3_sched_lower_live, "TU_IR3_SCHED_LOWER_LIVE", true)\n'
+)
+assert s_sc.count(old_inc) == 1, "ir3_sched.c include anchor mismatch"
+s_sc = s_sc.replace(old_inc, new_inc, 1)
+
+old_d = (
+    "   unsigned chosen_distance = 0;\n"
+    "\n"
+    "   /* Pick the max delay of the remaining ready set. */\n"
+)
+new_d = (
+    "   unsigned chosen_distance = 0;\n"
+    "   int chosen_live = 0;\n"
+    "   const bool prefer_lower_live = debug_get_option_tu_ir3_sched_lower_live();\n"
+    "\n"
+    "   /* Pick the max delay of the remaining ready set. */\n"
+)
+assert s_sc.count(old_d) == 1, "ir3_sched.c chosen_distance anchor mismatch"
+s_sc = s_sc.replace(old_d, new_d, 1)
+
+old_cmp = (
+    "      unsigned distance = nearest_use(n->instr);\n"
+    "\n"
+    "      if (!chosen || rank > chosen_rank ||\n"
+    "          (rank == chosen_rank && distance < chosen_distance)) {\n"
+    "         chosen = n;\n"
+    "         chosen_distance = distance;\n"
+    "         chosen_rank = rank;\n"
+    "      }\n"
+)
+new_cmp = (
+    "      unsigned distance = nearest_use(n->instr);\n"
+    "      int live = prefer_lower_live ? live_effect(n->instr) : 0;\n"
+    "\n"
+    "      bool better = !chosen || rank > chosen_rank;\n"
+    "      if (!better && rank == chosen_rank) {\n"
+    "         if (prefer_lower_live) {\n"
+    "            better = (live < chosen_live) ||\n"
+    "                     (live == chosen_live && distance < chosen_distance);\n"
+    "         } else {\n"
+    "            better = distance < chosen_distance;\n"
+    "         }\n"
+    "      }\n"
+    "      if (better) {\n"
+    "         chosen = n;\n"
+    "         chosen_distance = distance;\n"
+    "         chosen_rank = rank;\n"
+    "         chosen_live = live;\n"
+    "      }\n"
+)
+assert s_sc.count(old_cmp) == 1, "ir3_sched.c cmp anchor mismatch"
+p_sc.write_text(s_sc.replace(old_cmp, new_cmp, 1), encoding="utf-8")
+print("Patched: ir3_sched prefer lower live_effect (TU_IR3_SCHED_LOWER_LIVE)")
+
+# 2) tu_cmd_buffer.cc: spec-safe vertex buffer draw-state deduplication
+p_cb = Path("src/freedreno/vulkan/tu_cmd_buffer.cc")
+s_cb = p_cb.read_text(encoding="utf-8")
+
+old_rst = "   cmd_buffer->state.max_vbs_bound = 0;\n"
+new_rst = (
+    "   cmd_buffer->state.max_vbs_bound = 0;\n"
+    "   cmd_buffer->state.vertex_buffers = {};\n"
+)
+assert s_cb.count(old_rst) == 1, "tu_cmd_buffer.cc max_vbs_bound anchor mismatch"
+s_cb = s_cb.replace(old_rst, new_rst, 1)
+
+old_vb = (
+    "VKAPI_ATTR void VKAPI_CALL\n"
+    "tu_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer,\n"
+    "                         uint32_t firstBinding,\n"
+    "                         uint32_t bindingCount,\n"
+    "                         const VkBuffer *pBuffers,\n"
+    "                         const VkDeviceSize *pOffsets,\n"
+    "                         const VkDeviceSize *pSizes,\n"
+    "                         const VkDeviceSize *pStrides)\n"
+    "{\n"
+    "   VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);\n"
+    "   struct tu_cs cs;\n"
+    "\n"
+    "   cmd->state.max_vbs_bound = MAX2(\n"
+    "      cmd->state.max_vbs_bound, firstBinding + bindingCount);\n"
+    "\n"
+    "   if (pStrides) {\n"
+    "      vk_cmd_set_vertex_binding_strides(&cmd->vk, firstBinding, bindingCount,\n"
+    "                                        pStrides);\n"
+    "   }\n"
+)
+new_vb = (
+    '#include "util/u_debug.h"\n'
+    '\n'
+    'DEBUG_GET_ONCE_BOOL_OPTION(tu_vb_dedup, "TU_VB_DEDUP", true)\n'
+    '\n'
+    "VKAPI_ATTR void VKAPI_CALL\n"
+    "tu_CmdBindVertexBuffers2(VkCommandBuffer commandBuffer,\n"
+    "                         uint32_t firstBinding,\n"
+    "                         uint32_t bindingCount,\n"
+    "                         const VkBuffer *pBuffers,\n"
+    "                         const VkDeviceSize *pOffsets,\n"
+    "                         const VkDeviceSize *pSizes,\n"
+    "                         const VkDeviceSize *pStrides)\n"
+    "{\n"
+    "   VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);\n"
+    "   struct tu_cs cs;\n"
+    "\n"
+    "   /* Always update dynamic strides first so pipeline dirty bits stay spec-compliant. */\n"
+    "   if (pStrides) {\n"
+    "      vk_cmd_set_vertex_binding_strides(&cmd->vk, firstBinding, bindingCount,\n"
+    "                                        pStrides);\n"
+    "   }\n"
+    "\n"
+    "   if (debug_get_option_tu_vb_dedup() &&\n"
+    "       cmd->state.vertex_buffers.iova != 0 &&\n"
+    "       cmd->state.max_vbs_bound >= firstBinding + bindingCount) {\n"
+    "      bool identical = true;\n"
+    "      for (uint32_t i = 0; i < bindingCount; i++) {\n"
+    "         uint32_t b = firstBinding + i;\n"
+    "         uint64_t base = 0;\n"
+    "         uint32_t size = 0;\n"
+    "         if (pBuffers[i] != VK_NULL_HANDLE) {\n"
+    "            struct tu_buffer *buf = tu_buffer_from_handle(pBuffers[i]);\n"
+    "            base = vk_buffer_address(&buf->vk, pOffsets[i]);\n"
+    "            size = vk_buffer_range(&buf->vk, pOffsets[i], pSizes ? pSizes[i] : VK_WHOLE_SIZE);\n"
+    "         }\n"
+    "         if (cmd->state.vb[b].base != base || cmd->state.vb[b].size != size) {\n"
+    "            identical = false;\n"
+    "            break;\n"
+    "         }\n"
+    "      }\n"
+    "      if (identical)\n"
+    "         return;\n"
+    "   }\n"
+    "\n"
+    "   cmd->state.max_vbs_bound = MAX2(\n"
+    "      cmd->state.max_vbs_bound, firstBinding + bindingCount);\n"
+)
+assert s_cb.count(old_vb) == 1, "tu_CmdBindVertexBuffers2 anchor mismatch"
+p_cb.write_text(s_cb.replace(old_vb, new_vb, 1), encoding="utf-8")
+print("Patched: spec-safe tu_CmdBindVertexBuffers2 dedup (TU_VB_DEDUP)")
+PY_SHARED_PERF
 
 # 3c. Peanuts Native GPU clock floor fix (docs/reference/frame-rate.md):
 #     Gen7 hwsched kernels only apply Peanuts Native's KGSL_PROP_PWR_CONSTRAINT
