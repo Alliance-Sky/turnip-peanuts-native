@@ -943,7 +943,7 @@ A8XX_VBO_PATCH
      */
 A8XX_IB_CACHE_PATCH
 
-    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +25 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +24 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +KGSL pwr-constraint."
   fi
@@ -1600,7 +1600,7 @@ assert s_at.count(old_at) == 1, "tu_autotune.cc gmem_bandwidth anchor mismatch"
 p_at.write_text(s_at.replace(old_at, new_at, 1), encoding="utf-8")
 print("Patched: Droid-Deck autotune_bandwidth (11 -> 10)")
 PY
-    CHERRY_NOTE=" +138 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" +137 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" +KGSL pwr-constraint."
   fi
@@ -1760,116 +1760,6 @@ p_cb.write_text(s_cb.replace(old_vb, new_vb, 1), encoding="utf-8")
 print("Patched: spec-safe tu_CmdBindVertexBuffers2 dedup (TU_VB_DEDUP)")
 PY_SHARED_PERF
 
-echo "Applying shared Droid-Deck tu/0003 (release oversized CS BOs on reset)..."
-git apply <<'DD_CS_RESET_PATCH'
-From 0e04a882308f96ac4c971b3152f8b7c197e5cdb1 Mon Sep 17 00:00:00 2001
-From: xlulx <92148312+xlulx@users.noreply.github.com>
-Date: Sat, 28 Nov 2026 14:37:16 +0300
-Subject: [PATCH] tu: Release oversized command stream BOs on reset
-
-A command stream doubles the size of its next BO every time it runs out
-of space and keeps the last, largest BO when it is reset, while the
-next BO size never shrinks. A command buffer that is recycled for
-smaller work therefore keeps the largest BO it ever needed. Counter-
-Strike 2 recycles about 1,700 command buffers, and their streams grow
-by about 150 MiB a minute while it sits in its main menu, past 900 MiB
-within minutes.
-
-On reset, release the kept BO when it is more than four times what the
-stream recorded since the last reset, and size the next BO from that.
----
- src/freedreno/vulkan/tu_cs.cc | 40 ++++++++++++++++++++++++++++++-----
- src/freedreno/vulkan/tu_cs.h  |  1 +
- 2 files changed, 36 insertions(+), 5 deletions(-)
-
-diff --git a/src/freedreno/vulkan/tu_cs.cc b/src/freedreno/vulkan/tu_cs.cc
-index 57508f8..3a8374a 100644
---- a/src/freedreno/vulkan/tu_cs.cc
-+++ b/src/freedreno/vulkan/tu_cs.cc
-@@ -9,6 +9,8 @@
- #include "tu_rmv.h"
- #include "tu_suballoc.h"
- 
-+#include "util/u_math.h"
-+
- uint32_t tu_cs_fail_sink[TU_CS_FAIL_SINK_SIZE];
- 
- /* There is a limit to IB size supported by HW,
-@@ -35,6 +37,7 @@ tu_cs_init(struct tu_cs *cs,
- 
-    cs->device = device;
-    cs->mode = mode;
-+   cs->initial_size = initial_size;
-    cs->next_bo_size = initial_size;
-    cs->name = name;
- }
-@@ -557,6 +560,15 @@ tu_cs_reset(struct tu_cs *cs)
-       return;
-    }
- 
-+   /* Dwords recorded since the last reset, when they can be counted. */
-+   uint32_t used = UINT32_MAX;
-+   if (cs->read_only.bo_count && !cs->read_write.bo_count &&
-+       cs->start == cs->read_only.bos[cs->read_only.bo_count - 1]->map) {
-+      used = cs->cur - cs->start;
-+      for (uint32_t i = 0; i + 1 < cs->read_only.bo_count; ++i)
-+         used += cs->read_only.bos[i]->size / sizeof(uint32_t);
-+   }
-+
-    for (uint32_t i = 0; i + 1 < cs->read_only.bo_count; ++i) {
-       TU_RMV(resource_destroy, cs->device, cs->read_only.bos[i]);
-       tu_bo_finish(cs->device, cs->read_only.bos[i]);
-@@ -570,12 +582,30 @@ tu_cs_reset(struct tu_cs *cs)
-    assert(!cs->writeable);
- 
-    if (cs->read_only.bo_count) {
--      cs->read_only.bos[0] = cs->read_only.bos[cs->read_only.bo_count - 1];
--      cs->read_only.bo_count = 1;
-+      struct tu_bo *last = cs->read_only.bos[cs->read_only.bo_count - 1];
-+      uint32_t last_size = tu_sanitize_ib_size(last->size / sizeof(uint32_t));
-+
-+      /* The next BO's size doubles every time a stream runs out of space and
-+       * the last, largest BO is kept, so without this a command buffer that
-+       * is reused for smaller work keeps the largest BO it ever needed.
-+       * Apps that recycle thousands of command buffers accumulate hundreds
-+       * of MiB this way.
-+       */
-+      if (used != UINT32_MAX && last_size > cs->initial_size &&
-+          last_size / 4 > used) {
-+         TU_RMV(resource_destroy, cs->device, last);
-+         tu_bo_finish(cs->device, last);
-+         cs->read_only.bo_count = 0;
-+         cs->start = cs->cur = cs->reserved_end = cs->end = NULL;
-+         cs->next_bo_size = tu_sanitize_ib_size(
-+            MAX2(cs->initial_size, util_next_power_of_two(MAX2(used, 1) * 2)));
-+      } else {
-+         cs->read_only.bos[0] = last;
-+         cs->read_only.bo_count = 1;
- 
--      cs->start = cs->cur = cs->reserved_end = static_cast<uint32_t *>(cs->read_only.bos[0]->map);
--      cs->end = cs->start + tu_sanitize_ib_size(cs->read_only.bos[0]->size /
--                                                sizeof(uint32_t));
-+         cs->start = cs->cur = cs->reserved_end = static_cast<uint32_t *>(last->map);
-+         cs->end = cs->start + last_size;
-+      }
-    }
- 
-    if (cs->read_write.bo_count) {
-diff --git a/src/freedreno/vulkan/tu_cs.h b/src/freedreno/vulkan/tu_cs.h
-index 4c1bef2..f9905c3 100644
---- a/src/freedreno/vulkan/tu_cs.h
-+++ b/src/freedreno/vulkan/tu_cs.h
-@@ -117,6 +117,7 @@ struct tu_cs
-    bool writeable;
-    /* Whether entries of this CS may be submitted to the kernel as IB1s. */
-    bool ib1;
-+   uint32_t initial_size;
-    uint32_t next_bo_size;
-    VkResult status;
- 
--- 
-2.53.0
-DD_CS_RESET_PATCH
 echo "Applying shared Droid-Deck nir/0001 (keep 32-bit offset wrap with offset_shift)..."
 git apply <<'DD_OFFSET_WRAP_PATCH'
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
