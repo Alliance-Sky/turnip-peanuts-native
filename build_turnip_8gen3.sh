@@ -943,7 +943,7 @@ A8XX_VBO_PATCH
      */
 A8XX_IB_CACHE_PATCH
 
-    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +22 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +25 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +KGSL pwr-constraint."
   fi
@@ -1600,7 +1600,7 @@ assert s_at.count(old_at) == 1, "tu_autotune.cc gmem_bandwidth anchor mismatch"
 p_at.write_text(s_at.replace(old_at, new_at, 1), encoding="utf-8")
 print("Patched: Droid-Deck autotune_bandwidth (11 -> 10)")
 PY
-    CHERRY_NOTE=" +135 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" +138 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" +KGSL pwr-constraint."
   fi
@@ -1759,6 +1759,285 @@ assert s_cb.count(old_vb) == 1, "tu_CmdBindVertexBuffers2 anchor mismatch"
 p_cb.write_text(s_cb.replace(old_vb, new_vb, 1), encoding="utf-8")
 print("Patched: spec-safe tu_CmdBindVertexBuffers2 dedup (TU_VB_DEDUP)")
 PY_SHARED_PERF
+
+echo "Applying shared Droid-Deck tu/0003 (release oversized CS BOs on reset)..."
+git apply <<'DD_CS_RESET_PATCH'
+From 0e04a882308f96ac4c971b3152f8b7c197e5cdb1 Mon Sep 17 00:00:00 2001
+From: xlulx <92148312+xlulx@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 14:37:16 +0300
+Subject: [PATCH] tu: Release oversized command stream BOs on reset
+
+A command stream doubles the size of its next BO every time it runs out
+of space and keeps the last, largest BO when it is reset, while the
+next BO size never shrinks. A command buffer that is recycled for
+smaller work therefore keeps the largest BO it ever needed. Counter-
+Strike 2 recycles about 1,700 command buffers, and their streams grow
+by about 150 MiB a minute while it sits in its main menu, past 900 MiB
+within minutes.
+
+On reset, release the kept BO when it is more than four times what the
+stream recorded since the last reset, and size the next BO from that.
+---
+ src/freedreno/vulkan/tu_cs.cc | 40 ++++++++++++++++++++++++++++++-----
+ src/freedreno/vulkan/tu_cs.h  |  1 +
+ 2 files changed, 36 insertions(+), 5 deletions(-)
+
+diff --git a/src/freedreno/vulkan/tu_cs.cc b/src/freedreno/vulkan/tu_cs.cc
+index 57508f8..3a8374a 100644
+--- a/src/freedreno/vulkan/tu_cs.cc
++++ b/src/freedreno/vulkan/tu_cs.cc
+@@ -9,6 +9,8 @@
+ #include "tu_rmv.h"
+ #include "tu_suballoc.h"
+ 
++#include "util/u_math.h"
++
+ uint32_t tu_cs_fail_sink[TU_CS_FAIL_SINK_SIZE];
+ 
+ /* There is a limit to IB size supported by HW,
+@@ -35,6 +37,7 @@ tu_cs_init(struct tu_cs *cs,
+ 
+    cs->device = device;
+    cs->mode = mode;
++   cs->initial_size = initial_size;
+    cs->next_bo_size = initial_size;
+    cs->name = name;
+ }
+@@ -557,6 +560,15 @@ tu_cs_reset(struct tu_cs *cs)
+       return;
+    }
+ 
++   /* Dwords recorded since the last reset, when they can be counted. */
++   uint32_t used = UINT32_MAX;
++   if (cs->read_only.bo_count && !cs->read_write.bo_count &&
++       cs->start == cs->read_only.bos[cs->read_only.bo_count - 1]->map) {
++      used = cs->cur - cs->start;
++      for (uint32_t i = 0; i + 1 < cs->read_only.bo_count; ++i)
++         used += cs->read_only.bos[i]->size / sizeof(uint32_t);
++   }
++
+    for (uint32_t i = 0; i + 1 < cs->read_only.bo_count; ++i) {
+       TU_RMV(resource_destroy, cs->device, cs->read_only.bos[i]);
+       tu_bo_finish(cs->device, cs->read_only.bos[i]);
+@@ -570,12 +582,30 @@ tu_cs_reset(struct tu_cs *cs)
+    assert(!cs->writeable);
+ 
+    if (cs->read_only.bo_count) {
+-      cs->read_only.bos[0] = cs->read_only.bos[cs->read_only.bo_count - 1];
+-      cs->read_only.bo_count = 1;
++      struct tu_bo *last = cs->read_only.bos[cs->read_only.bo_count - 1];
++      uint32_t last_size = tu_sanitize_ib_size(last->size / sizeof(uint32_t));
++
++      /* The next BO's size doubles every time a stream runs out of space and
++       * the last, largest BO is kept, so without this a command buffer that
++       * is reused for smaller work keeps the largest BO it ever needed.
++       * Apps that recycle thousands of command buffers accumulate hundreds
++       * of MiB this way.
++       */
++      if (used != UINT32_MAX && last_size > cs->initial_size &&
++          last_size / 4 > used) {
++         TU_RMV(resource_destroy, cs->device, last);
++         tu_bo_finish(cs->device, last);
++         cs->read_only.bo_count = 0;
++         cs->start = cs->cur = cs->reserved_end = cs->end = NULL;
++         cs->next_bo_size = tu_sanitize_ib_size(
++            MAX2(cs->initial_size, util_next_power_of_two(MAX2(used, 1) * 2)));
++      } else {
++         cs->read_only.bos[0] = last;
++         cs->read_only.bo_count = 1;
+ 
+-      cs->start = cs->cur = cs->reserved_end = static_cast<uint32_t *>(cs->read_only.bos[0]->map);
+-      cs->end = cs->start + tu_sanitize_ib_size(cs->read_only.bos[0]->size /
+-                                                sizeof(uint32_t));
++         cs->start = cs->cur = cs->reserved_end = static_cast<uint32_t *>(last->map);
++         cs->end = cs->start + last_size;
++      }
+    }
+ 
+    if (cs->read_write.bo_count) {
+diff --git a/src/freedreno/vulkan/tu_cs.h b/src/freedreno/vulkan/tu_cs.h
+index 4c1bef2..f9905c3 100644
+--- a/src/freedreno/vulkan/tu_cs.h
++++ b/src/freedreno/vulkan/tu_cs.h
+@@ -117,6 +117,7 @@ struct tu_cs
+    bool writeable;
+    /* Whether entries of this CS may be submitted to the kernel as IB1s. */
+    bool ib1;
++   uint32_t initial_size;
+    uint32_t next_bo_size;
+    VkResult status;
+ 
+-- 
+2.53.0
+DD_CS_RESET_PATCH
+echo "Applying shared Droid-Deck nir/0001 (keep 32-bit offset wrap with offset_shift)..."
+git apply <<'DD_OFFSET_WRAP_PATCH'
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: K11MCH1 <81425424+K11MCH1@users.noreply.github.com>
+Date: Sat, 31 Oct 2026 20:58:32 +0900
+Subject: [PATCH] nir/lower_explicit_io: Keep the 32-bit offset wrap with
+ offset_shift
+
+With offset_shift, explicit_io_offset_from_deref() shifts the array
+stride right before the multiply, so an array term becomes
+index * (stride >> shift). The byte offset this replaces,
+index * stride, is a 32-bit value that wraps. Pre-shifting keeps the
+bits that the wrap would drop, so for a large index
+(index * stride mod 2^32) >> shift and index * (stride >> shift)
+differ by a multiple of 2^(32 - shift). Only ir3 sets
+max_offset_shift, so this affects freedreno and Turnip.
+
+vkd3d-proton emits raw buffer indices that rely on the wrap. Unreal
+Engine 5 Nanite's cluster culling stores hardware-raster clusters from
+the end of a uvec2 list, and its SPIR-V computes the slot as
+0x1fffffff - k + MaxVisibleClusters, that is
+(MaxVisibleClusters - 1 - k) + 2^29. Turnip turned that into the dword
+offset 2 * (MaxVisibleClusters - 1 - k) + 2^30, 4 GiB past the
+binding, so robust buffer access dropped every store. The hardware
+rasterizer then read zero records and drew one cluster over and over,
+and those surfaces were missing (Lords of the Fallen 2023, UE 5.1).
+
+By SPIR-V rules that index is out of bounds, so dropping the store is
+allowed. Masking the shifted term with UINT32_MAX >> shift for 32-bit
+offsets gives back exactly the result of the wrapped byte offset, as
+before offset_shift.
+
+Tested on Adreno 840 (KGSL):
+  A compute shader storing to uvec2[] at 0x1fffffff - k + n
+  (n = 1024, robustBufferAccess on): 0/64 stores landed before,
+  64/64 at element n - 1 - k after.
+  A Lords of the Fallen frame capture replayed on the device:
+  hardware-raster cluster records 0/1100 before, 1100/1100 after, and
+  the missing geometry is drawn.
+No VK-CTS run.
+
+Fixes: 30716cc5243 ("nir/lower_explicit_io: add support for offset_shift")
+Fixes: 7752cc26c45 ("ir3: use offset_shift for SSBO intrinsics")
+---
+ src/compiler/nir/nir_lower_explicit_io.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/src/compiler/nir/nir_lower_explicit_io.c b/src/compiler/nir/nir_lower_explicit_io.c
+index 9367150..f45ba13 100644
+--- a/src/compiler/nir/nir_lower_explicit_io.c
++++ b/src/compiler/nir/nir_lower_explicit_io.c
+@@ -1246,6 +1246,12 @@ explicit_io_offset_from_deref(nir_builder *b, nir_deref_instr *deref,
+          offset = nir_amul_imm(b, index, stride);
+       }
+ 
++      /* Keep ((index * stride) mod 2^32) >> shift: vkd3d-proton raw buffer
++       * indices rely on the 32-bit byte offset wrapping.
++       */
++      if (shift && offset_bit_size == 32)
++         offset = nir_iand_imm(b, offset, UINT32_MAX >> shift);
++
+       return offset;
+    }
+ 
+-- 
+2.43.0
+DD_OFFSET_WRAP_PATCH
+echo "Applying shared Droid-Deck ir3/0006 (ir3 shuffle broadcast optimization)..."
+git apply <<'DD_SHUFFLE_PATCH'
+diff --git a/src/freedreno/ir3/ir3_lower_subgroups.c b/src/freedreno/ir3/ir3_lower_subgroups.c
+index c95780a..2a25cce 100644
+--- a/src/freedreno/ir3/ir3_lower_subgroups.c
++++ b/src/freedreno/ir3/ir3_lower_subgroups.c
+@@ -838,6 +838,67 @@ make_shuffle_uniform(nir_builder *b, nir_def *val, nir_def *index,
+    return nir_load_var(b, result);
+ }
+ 
++/* Variant of make_shuffle_uniform for shuffle(val, abs_index) with a divergent
++ * abs_index. Each iteration takes the absolute index and the relative offset
++ * of the first unserved invocation, and serves every invocation that wants the
++ * same absolute source (a broadcast through read_invocation_cond_ir3) as well
++ * as every invocation that wants the same relative offset (a uniform rotate).
++ * Each iteration retires all invocations of at least one distinct absolute
++ * index and one distinct relative offset, so the loop never takes more
++ * iterations than make_shuffle_uniform, and a broadcast with a divergent index
++ * (e.g. one source per half of the wave) takes one iteration per distinct
++ * source instead of roughly one per invocation. An iteration costs a few more
++ * instructions than in make_shuffle_uniform. All invocations stay active for
++ * the shfl, as in make_shuffle_uniform.
++ */
++static nir_def *
++make_shuffle_mixed(nir_builder *b, nir_def *val, nir_def *abs_index,
++                   nir_def *rel_index)
++{
++   nir_variable *done =
++      nir_local_variable_create(b->impl, glsl_bool_type(), "done");
++   nir_store_var(b, done, nir_imm_false(b), 1);
++   nir_variable *result =
++      nir_local_variable_create(b->impl, glsl_type_for_def(val), "result");
++   nir_store_var(b, result, nir_undef(b, 1, val->bit_size), 1);
++
++   nir_loop *loop = nir_push_loop(b);
++   {
++      nir_def *was_done = nir_load_var(b, done);
++      nir_def *pending = nir_inot(b, was_done);
++      nir_def *next_abs = nir_read_invocation_cond_ir3(
++         b, abs_index->bit_size, abs_index, pending);
++      next_abs->divergent = false;
++      nir_def *next_rel = nir_read_invocation_cond_ir3(
++         b, rel_index->bit_size, rel_index, pending);
++      next_rel->divergent = false;
++
++      nir_def *bcast = nir_read_invocation_cond_ir3(
++         b, val->bit_size, val,
++         nir_ieq(b, nir_load_subgroup_invocation(b), next_abs));
++      bcast->divergent = false;
++      nir_def *rot = shuffle_to_uniform(b, nir_intrinsic_shuffle, val, next_rel);
++
++      nir_def *hit_abs = nir_ieq(b, abs_index, next_abs);
++      nir_def *hit_rel = nir_ieq(b, rel_index, next_rel);
++      nir_def *take_abs = nir_iand(b, pending, hit_abs);
++      nir_def *take_rel =
++         nir_iand(b, pending, nir_iand(b, nir_inot(b, hit_abs), hit_rel));
++
++      nir_def *res = nir_load_var(b, result);
++      res = nir_bcsel(b, take_rel, rot, res);
++      res = nir_bcsel(b, take_abs, bcast, res);
++      nir_store_var(b, result, res, 1);
++
++      nir_def *now_done = nir_ior(b, was_done, nir_ior(b, hit_abs, hit_rel));
++      nir_store_var(b, done, now_done, 1);
++      nir_break_if(b, nir_vote_all(b, 1, now_done));
++   }
++   nir_pop_loop(b, loop);
++
++   return nir_load_var(b, result);
++}
++
+ static nir_def *
+ lower_shuffle(nir_builder *b, nir_instr *instr, void *data)
+ {
+@@ -846,11 +907,25 @@ lower_shuffle(nir_builder *b, nir_instr *instr, void *data)
+    nir_def *index = intrin->src[1].ssa;
+ 
+    if (intrin->intrinsic == nir_intrinsic_shuffle) {
++      nir_def *abs_index = index;
++      /* A uniform absolute index is a broadcast, which needs no loop. The new
++       * paths are only used for 32-bit values; other bit sizes keep the
++       * rotate-based lowering below.
++       */
++      if (!abs_index->divergent && val->bit_size == 32) {
++         nir_def *res = nir_read_invocation_cond_ir3(
++            b, val->bit_size, val,
++            nir_ieq(b, nir_load_subgroup_invocation(b), abs_index));
++         res->divergent = false;
++         return res;
++      }
+       /* The hw only does relative shuffles/rotates so transform shuffle(val, x)
+        * into rotate(val, x - gl_SubgroupInvocationID) which is valid since we
+        * make sure to only use it with uniform indices.
+        */
+       index = nir_isub(b, index, nir_load_subgroup_invocation(b));
++      if (val->bit_size == 32)
++         return make_shuffle_mixed(b, val, abs_index, index);
+    }
+ 
+    if (!index->divergent) {
+DD_SHUFFLE_PATCH
 
 # 3c. Peanuts Native GPU clock floor fix (docs/reference/frame-rate.md):
 #     Gen7 hwsched kernels only apply Peanuts Native's KGSL_PROP_PWR_CONSTRAINT
