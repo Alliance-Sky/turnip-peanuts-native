@@ -85,6 +85,15 @@ if [ "${VARIANT}" = "gen8" ]; then
   # Audited Gen8 stability & perf patches on top of upstream Mesa 27.0.0-devel (b6d490eaa1):
   # (All 79 previous turnip/gen8 cherry-picks & supports_double_threadsize=False are already upstream)
   if [ "$(git rev-parse --short=10 HEAD)" = "b6d490eaa1" ]; then
+    GEN8_CHERRY_PICKS=(
+      5579a640 # freedreno,tu: Disable raytracing on A810/A812
+      a1715ff7 # tu: Skip dynamic descriptor copies on purely static binds
+      cc358607 # tu/lrz: Disable LRZ write when FS reads input attachments
+    )
+    for sha in "${GEN8_CHERRY_PICKS[@]}"; do
+      echo "Cherry-picking (Gen8) ${sha}..."
+      git cherry-pick --no-commit "${sha}"
+    done
     python3 - <<'PY'
 from pathlib import Path
 
@@ -934,7 +943,7 @@ A8XX_VBO_PATCH
      */
 A8XX_IB_CACHE_PATCH
 
-    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +17 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +20 audited tu/kgsl/a8xx/ir3 patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +KGSL pwr-constraint."
   fi
@@ -1058,6 +1067,9 @@ else
       7ca342ccd6 # nir/range_analysis: remove fixed sized alloca
       2b2c962f62 # nir/range_analysis: allocate temporary set on the stack
       0d8f6690a7 # nir/opt_sink: Handle load_global_constant
+      # Additional 2 audited upstream tu perf & LRZ correctness cherry-picks
+      a1715ff7 # tu: Skip dynamic descriptor copies on purely static binds
+      cc358607 # tu/lrz: Disable LRZ write when FS reads input attachments
     )
     for sha in "${CHERRY_PICKS[@]}"; do
       echo "Cherry-picking ${sha}..."
@@ -1576,7 +1588,7 @@ assert s_at.count(old_at) == 1, "tu_autotune.cc gmem_bandwidth anchor mismatch"
 p_at.write_text(s_at.replace(old_at, new_at, 1), encoding="utf-8")
 print("Patched: Droid-Deck autotune_bandwidth (11 -> 10)")
 PY
-    CHERRY_NOTE=" +120 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" +122 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" +KGSL pwr-constraint."
   fi
