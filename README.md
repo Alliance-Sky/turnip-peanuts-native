@@ -4,7 +4,7 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
 ## Release Variants
 
-* **`Turnip-Peanuts-A6xx-A7xx-*.zip` (Adreno 6xx / 7xx ONLY):**
+* **`Turnip_A6xx_A7xx_*.zip` (Adreno 6xx / 7xx ONLY):**
 
   * **GPUs:** Snapdragon 8 Gen 3 (750), 8s Gen 3 (735), 8 Gen 2 / G3x Gen 2 (740/A32), 8 Gen 1 / 8+ Gen 1 (730), 7+ Gen 2/3 (725/732), 7 Gen 4 / Q7790 (722), 7 Gen 3 (720), 6 Gen 1 / 7s Gen 2 / 6 Gen 3 (710), 865/870/888 (650/660)
 
@@ -12,7 +12,7 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
   * **Flags:** `-O3 -march=armv8.2-a+fp16+dotprod -mtune=cortex-x4 -fno-plt -fno-math-errno -fno-trapping-math -fno-rtti -flto=full -Wl,-O3,--lto-O3,-Bsymbolic-functions,--icf=safe,--gc-sections,--as-needed` (`SDK_VER=31` / `minApi: 31`)
 
-* **`Turnip-Peanuts-A8xx-Gen8-*.zip` (Adreno 8xx / Gen 8):**
+* **`Turnip_A8xx_*.zip` (Adreno 8xx / Gen 8):**
 
   * **GPUs:** Snapdragon 8 Elite (Adreno 830/831), 8 Elite Gen 5 (840), 8s Gen 4 (825), 7s Gen 3 / 7s Gen 4 / 6 Gen 4 (810/812), Adreno 829
 

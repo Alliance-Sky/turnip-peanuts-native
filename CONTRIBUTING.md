@@ -22,8 +22,8 @@ Track the active pinned refs and audited patch counts across `build_turnip_8gen3
 
 | Variant (`VARIANT`) | Artifact Prefix | Base Mesa Ref | Min API / ISA | Audited Patch Count | PGO Profile (`PGO_MODE=use`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `standard` (A6xx/A7xx) | `Turnip-Peanuts-A6xx-A7xx` | `2648b2059f` (Turnip `27.0.0-R2`) | API 31 / `armv8.2-a+fp16+dotprod` | **138** | `pgo/turnip-a6xx-a7xx.profdata.zst` (present) |
-| `gen8` (A8xx) | `Turnip-Peanuts-A8xx-Gen8` | `b6d490eaa1` (Mesa `27.0.0-devel`) | API 34 / `armv8.6-a+fp16+dotprod` (no SVE) | **25** | `pgo/turnip-gen8.profdata[.zst]` (**not yet present**) |
+| `standard` (A6xx/A7xx) | `Turnip_A6xx_A7xx` | `2648b2059f` (Turnip `27.0.0-R2`) | API 31 / `armv8.2-a+fp16+dotprod` | **138** | `pgo/turnip-a6xx-a7xx.profdata.zst` (present) |
+| `gen8` (A8xx) | `Turnip_A8xx` | `b6d490eaa1` (Mesa `27.0.0-devel`) | API 34 / `armv8.6-a+fp16+dotprod` (no SVE) | **25** | `pgo/turnip-gen8.profdata[.zst]` (**not yet present**) |
 
 ## 3. Commit & Patching Discipline
 

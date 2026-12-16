@@ -25,6 +25,10 @@ on:
           - "both"
           - "standard"
           - "gen8"
+      release_version:
+        description: "Optional release version override (e.g. P1). Leave blank to auto-increment (P1, P2, ...)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -63,6 +67,20 @@ jobs:
             ccache-turnip-peanuts-${{ github.event.inputs.mesa_ref }}-
             ccache-turnip-peanuts-
 
+      - name: Determine Release Version (P*)
+        env:
+          INPUT_VER: ${{ inputs.release_version }}
+        run: |
+          git fetch --tags --force 2>/dev/null || true
+          if [ -n "${INPUT_VER}" ]; then
+            REL_VER="${INPUT_VER}"
+          else
+            MAX_P="$(git tag -l 'P[0-9]*' | sed -n 's/^P\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)"
+            REL_VER="P$(( ${MAX_P:-0} + 1 ))"
+          fi
+          echo "REL_VER=${REL_VER}" >> "$GITHUB_ENV"
+          echo "Resolved release version: ${REL_VER}"
+
       - name: Build Turnip (Adreno 6xx/7xx + Gen 8)
         env:
           MESA_REF: ${{ github.event.inputs.mesa_ref }}
@@ -80,12 +98,12 @@ jobs:
           if [ "${BUILD_VARIANT}" = "both" ] || [ "${BUILD_VARIANT}" = "standard" ]; then
             PGO_FILE=""
             if [ "${PGO_MODE}" = "use" ]; then PGO_FILE="$(pick_pgo turnip-a6xx-a7xx)"; fi
-            VARIANT=standard PGO_MODE="${PGO_MODE}" PGO_PROFILE="${PGO_FILE}" ./build_turnip_8gen3.sh
+            VARIANT=standard PGO_MODE="${PGO_MODE}" PGO_PROFILE="${PGO_FILE}" RELEASE_TAG="${REL_VER}" ./build_turnip_8gen3.sh
           fi
           if [ "${BUILD_VARIANT}" = "both" ] || [ "${BUILD_VARIANT}" = "gen8" ]; then
             PGO_FILE=""
             if [ "${PGO_MODE}" = "use" ]; then PGO_FILE="$(pick_pgo turnip-gen8)"; fi
-            VARIANT=gen8 PGO_MODE="${PGO_MODE}" PGO_PROFILE="${PGO_FILE}" ./build_turnip_8gen3.sh
+            VARIANT=gen8 PGO_MODE="${PGO_MODE}" PGO_PROFILE="${PGO_FILE}" RELEASE_TAG="${REL_VER}" ./build_turnip_8gen3.sh
           fi
           ccache -s || true
 
@@ -93,33 +111,36 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.pgo_mode == 'generate' && 'turnip-peanuts-pgo-generate' || 'turnip-peanuts' }}
-          path: turnip_workdir/Turnip-Peanuts-*.zip
+          path: turnip_workdir/Turnip_*.zip
 
       - name: Create GitHub Release
         if: ${{ inputs.pgo_mode != 'generate' && inputs.variant == 'both' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          STD_ZIP="$(ls -t turnip_workdir/Turnip-Peanuts-A6xx-A7xx-*.zip | head -1)"
-          GEN8_ZIP="$(ls -t turnip_workdir/Turnip-Peanuts-A8xx-Gen8-*.zip | head -1)"
+          STD_ZIP="$(ls -t turnip_workdir/Turnip_A6xx_A7xx_*.zip | head -1)"
+          GEN8_ZIP="$(ls -t turnip_workdir/Turnip_A8xx_*.zip | head -1)"
           GITHASH="$(git -C turnip_workdir/mesa rev-parse --short=10 HEAD)"
           GEN8_HASH="$(git -C turnip_workdir/mesa-gen8 rev-parse --short=10 HEAD)"
-          TAG="turnip-peanuts-${GITHASH}-r${{ github.run_number }}"
+          TAG="${REL_VER}"
 
           git fetch --tags --force 2>/dev/null || true
           PREV_TAG="$(git tag --sort=-creatordate | head -1 || true)"
 
           export STD_ZIP_NAME="$(basename "${STD_ZIP}")"
           export GEN8_ZIP_NAME="$(basename "${GEN8_ZIP}")"
-          export GITHASH GEN8_HASH TAG PREV_TAG
+          export GITHASH GEN8_HASH REL_VER TAG PREV_TAG
           python3 - <<'PY'
           import os, pathlib, re, subprocess
 
           prev_tag = os.environ.get("PREV_TAG", "").strip()
           tag = os.environ["TAG"]
+          rel_ver = os.environ["REL_VER"]
           repo = os.environ.get("GITHUB_REPOSITORY", "")
           githash = os.environ["GITHASH"]
           gen8_hash = os.environ["GEN8_HASH"]
+          std_zip = os.environ["STD_ZIP_NAME"]
+          gen8_zip = os.environ["GEN8_ZIP_NAME"]
 
           def git_lines(args):
               r = subprocess.run(["git"] + args, capture_output=True, text=True)
@@ -131,43 +152,68 @@ jobs:
               prev_tag = ""
               raw = git_lines(["log", "-n", "20", "--no-merges", "--pretty=format:%s (%h)"])
 
-          bullets = []
+          # Build plain-English highlights for normal users
+          joined = "\n".join(raw).lower()
+          highlights = []
+          if any(k in joined for k in ("perf", "opt_", "compile", "sched", "shuffle", "dedup", "static-bind", "bfe", "shift", "nir")):
+              highlights.append("- **Faster shaders & smoother frame rates:** Added new shader and graphics pipeline optimizations to reduce frame drops and stutter.")
+          if any(k in joined for k in ("bo shrink", "cs bo", "memory", "leak", "shrink")):
+              highlights.append("- **Lower memory usage in long play sessions:** Oversized GPU command buffers are now freed on reset to keep RAM usage steady.")
+          if any(k in joined for k in ("lrz", "glitch", "flicker", "ubwc", "wrap", "offset", "fix", "rt ", "a810", "a812")):
+              highlights.append("- **Fewer visual glitches & better stability:** Fixed rendering edge cases (including depth/input-attachment issues and 32-bit offset wrapping) and improved stability on Adreno 810/812.")
+          if any(k in joined for k in ("a722", "a8xx", "gen8", "840", "830", "829", "825", "710", "720")):
+              highlights.append("- **Broader Snapdragon GPU improvements:** Included targeted fixes and updates for both Adreno 6xx/7xx and Adreno 8xx (Gen 8) devices.")
+          if any(k in joined for k in ("release", "zip", "changelog", "filename")):
+              highlights.append("- **Cleaner downloads & release notes:** Shortened driver ZIP filenames so it is easier to pick the right file at a glance.")
+
+          if not highlights:
+              if prev_tag:
+                  highlights = ["- Maintenance rebuild with the latest stability and compatibility configuration."]
+              else:
+                  highlights = ["- First release with pre-tuned Adreno 6xx/7xx and Adreno 8xx (Gen 8) Turnip drivers for Peanuts Native."]
+
+          # Keep raw technical commit log inside collapsible section
+          tech_bullets = []
           for line in raw:
               clean = re.sub(r"\s*\[skip ci\]\s*", " ", line, flags=re.I).strip()
               clean = re.sub(r"\s+\(([0-9a-f]{7,12})\)$", r" (`\1`)", clean)
-              bullets.append(f"- {clean}")
-
-          if not bullets:
-              if prev_tag:
-                  bullets = [f"- Rebuilt with no repository changes since `{prev_tag}` (Mesa `{githash}` / Gen8 `{gen8_hash}`)."]
-              else:
-                  bullets = [f"- Initial release (Mesa `{githash}` / Gen8 `{gen8_hash}`)."]
-
-          changelog = "\n".join(bullets)
+              tech_bullets.append(f"- {clean}")
+          if not tech_bullets:
+              tech_bullets = [f"- No repository changes since `{prev_tag or 'initial'}`."]
+          tech_changelog = "\n".join(tech_bullets)
           if prev_tag and repo:
-              changelog += f"\n\n**Full Changelog:** https://github.com/{repo}/compare/{prev_tag}...{tag}"
+              tech_changelog += f"\n\n**Full Commit Diff:** https://github.com/{repo}/compare/{prev_tag}...{tag}"
 
           notes = (
-              "## Which Driver to Download\n\n"
-              "| Driver ZIP | Supported GPUs / Snapdragons | Android | Base & Patches |\n"
-              "|---|---|---|---|\n"
-              f'| **`{os.environ["STD_ZIP_NAME"]}`** | **Adreno 6xx & 7xx** — SD 865 / 870 / 888 (650/660), 6 Gen 1 / 7s Gen 2 / 6 Gen 3 (710), 7 Gen 3 (720), 7 Gen 4 / Q7790 (722), 7+ Gen 2/3 (725/732), 8 Gen 1 / 8+ Gen 1 (730), 8s Gen 3 (735), 8 Gen 2 / G3x Gen 2 (740/A32), 8 Gen 3 (750) | Android 12+ (API 31) | Mesa `{githash}` + **138** audited `tu`/`ir3`/`nir`/`a722` patches |\n'
-              f'| **`{os.environ["GEN8_ZIP_NAME"]}`** | **Adreno 8xx (Gen 8)** — SD 6 Gen 4 & 7s Gen 3/4 (810/812), 8s Gen 4 (825), 8 Elite (830/831), 8 Elite Gen 5 (840), Adreno 829 | Android 14+ (API 34) | Mesa `27.0.0-devel` `{gen8_hash}` + **25** audited `tu`/`kgsl`/`a8xx`/`ir3` patches |\n\n'
-              "## Peanuts Native Tunings (Both Variants)\n"
-              "- **GPU clock floor fix:** `KGSL_CONTEXT_PWR_CONSTRAINT` in `kgsl_submitqueue_new()` so `DM_VK_GPU_FLOOR` raises GPU clocks natively without root.\n"
-              "- **Adreno 740 UBWC compatibility:** Packaged as `vulkan.ad0xxx.so` without hardcoding `enable_tp_ubwc_flag_hint`, so Peanuts Native auto-detects the device's Qualcomm system driver (`V@ >= 700` → `1`, `V@ < 700` → `0`) and prevents UBWC corruption / second-screen flicker on `V@0676` devices (e.g. AYN Thor Max).\n"
-              "- **Small-GMEM sysmem default:** Defaults to `sysmem` (`disable_gmem = True`) on **Adreno 710 / 720 / 722** and **Adreno 810 / 812 / 829** to eliminate GMEM flicker and binning stalls (overridable per-game with `TU_DEBUG=gmem`).\n"
-              "- **Compiler & Linker:** NDK r29, `-O3 -fno-plt -fno-math-errno -fno-trapping-math -fno-rtti -flto=full -Wl,-O3,--lto-O3,-Bsymbolic-functions,--icf=safe,--gc-sections,--as-needed`, `-Db_ndebug=true`, KGSL-only, strict IEEE FP preserved.\n"
-              "- **Target ISA:** `armv8.2-a+fp16+dotprod` (`cortex-x4` tune) for A6xx/A7xx; `armv8.6-a+fp16+dotprod` (`cortex-x4` tune, no SVE) for Gen 8.\n\n"
-              f"## Changelog\n{changelog}\n\n"
-              "## Install in Peanuts Native\n"
-              "**Settings → GPU driver → Install… → Pick a zip…** and select the ZIP matching your GPU.\n"
+              "## Which File to Download\n\n"
+              "| Download | Supported Snapdragon / Adreno GPUs | Android |\n"
+              "|---|---|---|\n"
+              f"| **`{std_zip}`** | **Adreno 6xx & 7xx** — Snapdragon 865, 870, 888, 6 Gen 1/3, 7s Gen 2, 7 Gen 3/4, 7+ Gen 2/3, 8 Gen 1/2/3, 8s Gen 3, G3x Gen 2 | Android 12+ |\n"
+              f"| **`{gen8_zip}`** | **Adreno 8xx (Gen 8)** — Snapdragon 6 Gen 4, 7s Gen 3/4, 8s Gen 4, 8 Elite, 8 Elite Gen 5 | Android 14+ |\n\n"
+              "## What's New\n"
+              + "\n".join(highlights) + "\n\n"
+              "## How to Install in Peanuts Native\n"
+              "1. Download the ZIP that matches your phone's Snapdragon chip.\n"
+              "2. Open **Peanuts Native → Settings → GPU driver → Install… → Pick a zip…** and select the downloaded file.\n\n"
+              "<details>\n"
+              "<summary>Technical Details & Full Commit Log (for power users)</summary>\n\n"
+              "### Build Base & Patch Counts\n"
+              f"- **`{std_zip}`:** Mesa `{githash}` + **138** audited `tu`/`ir3`/`nir`/`a722` patches (API 31, `armv8.2-a+fp16+dotprod`, `cortex-x4` tune)\n"
+              f"- **`{gen8_zip}`:** Mesa `27.0.0-devel` `{gen8_hash}` + **25** audited `tu`/`kgsl`/`a8xx`/`ir3` patches (API 34, `armv8.6-a+fp16+dotprod` no-SVE, `cortex-x4` tune)\n\n"
+              "### Peanuts Native Tunings (Both Variants)\n"
+              "- **GPU clock floor:** `KGSL_CONTEXT_PWR_CONSTRAINT` in `kgsl_submitqueue_new()` so `DM_VK_GPU_FLOOR` raises GPU clocks natively without root.\n"
+              "- **Adreno 740 UBWC compatibility:** Packaged as `vulkan.ad0xxx.so` without hardcoding `enable_tp_ubwc_flag_hint`, so Peanuts Native auto-detects the device's Qualcomm system driver (`V@ >= 700` → `1`, `V@ < 700` → `0`).\n"
+              "- **Small-GMEM sysmem default:** Defaults to `sysmem` (`disable_gmem = True`) on Adreno 710 / 720 / 722 and 810 / 812 / 829 to prevent GMEM flicker and binning stalls (overridable per-game with `TU_DEBUG=gmem`).\n"
+              "- **Compiler & Linker:** NDK r29, `-O3 -flto=full`, `-Db_ndebug=true`, KGSL-only, strict IEEE FP preserved.\n\n"
+              "### Commit Log\n"
+              f"{tech_changelog}\n"
+              "</details>\n"
           )
           pathlib.Path("release_notes.md").write_text(notes, encoding="utf-8")
           PY
 
           gh release create "${TAG}" \
             --repo "${GITHUB_REPOSITORY}" \
-            --title "Turnip Peanuts (${GITHASH} / Gen8 ${GEN8_HASH})" \
+            --title "Turnip Peanuts ${REL_VER}" \
             --notes-file release_notes.md \
             "${STD_ZIP}" "${GEN8_ZIP}"

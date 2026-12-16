@@ -8,8 +8,8 @@ Download the ZIP matching your Snapdragon / Adreno GPU from the [Releases](https
 
 | Driver ZIP | Supported GPUs / Snapdragons | Minimum Android |
 | :--- | :--- | :--- |
-| **`Turnip-Peanuts-A6xx-A7xx-*.zip`** | **Adreno 6xx & 7xx** — SD 865 / 870 / 888 (650/660), 6 Gen 1 / 7s Gen 2 / 6 Gen 3 (710), 7 Gen 3 (720), 7 Gen 4 / Q7790 (722), 7+ Gen 2/3 (725/732), 8 Gen 1 / 8+ Gen 1 (730), 8s Gen 3 (735), 8 Gen 2 / G3x Gen 2 (740/A32), 8 Gen 3 (750) | Android 12+ (API 31) |
-| **`Turnip-Peanuts-A8xx-Gen8-*.zip`** | **Adreno 8xx (Gen 8)** — SD 6 Gen 4 & 7s Gen 3/4 (810/812), 8s Gen 4 (825), Adreno 829, 8 Elite (830/831), 8 Elite Gen 5 (840) | Android 14+ (API 34) |
+| **`Turnip_A6xx_A7xx_*.zip`** | **Adreno 6xx & 7xx** — SD 865 / 870 / 888 (650/660), 6 Gen 1 / 7s Gen 2 / 6 Gen 3 (710), 7 Gen 3 (720), 7 Gen 4 / Q7790 (722), 7+ Gen 2/3 (725/732), 8 Gen 1 / 8+ Gen 1 (730), 8s Gen 3 (735), 8 Gen 2 / G3x Gen 2 (740/A32), 8 Gen 3 (750) | Android 12+ (API 31) |
+| **`Turnip_A8xx_*.zip`** | **Adreno 8xx (Gen 8)** — SD 6 Gen 4 & 7s Gen 3/4 (810/812), 8s Gen 4 (825), Adreno 829, 8 Elite (830/831), 8 Elite Gen 5 (840) | Android 14+ (API 34) |
 
 > Do not install the `A8xx-Gen8` ZIP on an Adreno 6xx/7xx phone, or the `A6xx-A7xx` ZIP on an Adreno 8xx phone.
 

@@ -16,19 +16,19 @@ if [ "${VARIANT}" = "gen8" ]; then
   TARGET_MARCH="armv8.6-a+fp16+dotprod"
   TARGET_MTUNE="cortex-x4"
   ARCH_DESC="ARMv8.6-A+fp16+dotprod (no-SVE), tune=cortex-x4"
-  PKG_PREFIX="Turnip-Peanuts-A8xx-Gen8"
+  PKG_PREFIX="Turnip_A8xx"
   SRC_DIR="${WORKDIR}/mesa-gen8"
 else
   SDK_VER="${SDK_VER:-31}"
   TARGET_MARCH="armv8.2-a+fp16+dotprod"
   TARGET_MTUNE="cortex-x4"
   ARCH_DESC="ARMv8.2-A+fp16+dotprod, tune=cortex-x4"
-  PKG_PREFIX="Turnip-Peanuts-A6xx-A7xx"
+  PKG_PREFIX="Turnip_A6xx_A7xx"
   SRC_DIR="${WORKDIR}/mesa"
 fi
 
 if [ "${PGO_MODE}" = "generate" ]; then
-  PKG_PREFIX="${PKG_PREFIX}-PGO-Generate"
+  PKG_PREFIX="${PKG_PREFIX}_PGO"
 fi
 
 mkdir -p "${WORKDIR}"
@@ -2645,7 +2645,8 @@ GITHASH="$(git rev-parse --short=10 HEAD)"
 GITHASH_FULL="$(git rev-parse HEAD)"
 VK_PATCH="$(grep -E '^#define VK_HEADER_VERSION ' include/vulkan/vulkan_core.h | awk '{print $3}' || true)"
 DRIVER_VER="Vulkan 1.4.${VK_PATCH:-367}"
-ZIP_NAME="${PKG_PREFIX}-${MESA_VER}-${GITHASH}.zip"
+REL_VER="${RELEASE_TAG:-${GITHASH}}"
+ZIP_NAME="${PKG_PREFIX}_${REL_VER}.zip"
 
 LIB_NAME="vulkan.ad0xxx.so"
 OUT_STAGE="${WORKDIR}/pkg-${VARIANT}"
@@ -2659,7 +2660,7 @@ fi
 cat <<META > "${OUT_STAGE}/meta.json"
 {
   "schemaVersion": 1,
-  "name": "${PKG_PREFIX}-${GITHASH}",
+  "name": "${PKG_PREFIX}_${REL_VER}",
   "description": "Mesa ${MESA_VER} (${GITHASH_FULL}). Peanuts Native tuned (${ARCH_DESC}, O3, FullLTO${PGO_DESC}, KGSL-only, ndebug).${CHERRY_NOTE}",
   "author": "Alliance-Sky",
   "packageVersion": "1",
