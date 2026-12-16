@@ -1048,6 +1048,16 @@ else
       6a26bd5032 # vulkan: fix rasterization order access tracking (prevent sticky ROA bits)
       793bc53b92 # tu: Update input attachment idx when MSRTSS internal is used
       c035bdfaa1 # vulkan/android: Force linear for depth AHBs when compression disabled
+      # Additional 9 audited zero-risk NIR perf & compile-time cherry-picks
+      750c3d39f2 # nir/opt_algebraic: collapse ishr into ubfe too
+      d6767255ce # nir/opt_algebraic: don't rely on pattern order to make some bfe opts correct
+      56b352a706 # nir/opt_uub: optimize iabs(not_negative)
+      736033e2c9 # nir/opt_uub: optimize imax(0, not_negative)
+      9d013bcc25 # nir/algebraic: optimize iand(fneo(0.0, a), flt(#b, fabs(a)))
+      487d4ba493 # nir/opt_algebraic: Simplify conversion of index into strided address
+      7ca342ccd6 # nir/range_analysis: remove fixed sized alloca
+      2b2c962f62 # nir/range_analysis: allocate temporary set on the stack
+      0d8f6690a7 # nir/opt_sink: Handle load_global_constant
     )
     for sha in "${CHERRY_PICKS[@]}"; do
       echo "Cherry-picking ${sha}..."
@@ -1566,7 +1576,7 @@ assert s_at.count(old_at) == 1, "tu_autotune.cc gmem_bandwidth anchor mismatch"
 p_at.write_text(s_at.replace(old_at, new_at, 1), encoding="utf-8")
 print("Patched: Droid-Deck autotune_bandwidth (11 -> 10)")
 PY
-    CHERRY_NOTE=" +111 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" +120 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" +KGSL pwr-constraint."
   fi

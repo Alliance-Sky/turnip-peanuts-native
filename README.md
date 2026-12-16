@@ -8,7 +8,7 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
   * **GPUs:** Snapdragon 8 Gen 3 (750), 8s Gen 3 (735), 8 Gen 2 / G3x Gen 2 (740/A32), 8 Gen 1 / 8+ Gen 1 (730), 7+ Gen 2/3 (725/732), 7 Gen 4 / Q7790 (722), 7 Gen 3 (720), 6 Gen 1 / 7s Gen 2 / 6 Gen 3 (710), 865/870/888 (650/660)
 
-  * **Base:** Mesa `2648b2059f` (`Turnip 27.0.0-R2`, verified clean on Adreno 7xx in Peanuts Native `KnownDrivers.java`) + 99 audited upstream `tu`/`ir3`/`nir` & A722 stability, perf & occlusion-query patches
+  * **Base:** Mesa `2648b2059f` (`Turnip 27.0.0-R2`, verified clean on Adreno 7xx in Peanuts Native `KnownDrivers.java`) + 120 audited upstream `tu`/`ir3`/`nir` & A722 stability, perf & occlusion-query patches
 
   * **Flags:** `-O3 -march=armv8.2-a+fp16+dotprod -mtune=cortex-x4 -fno-plt -fno-math-errno -fno-trapping-math -fno-rtti -flto=full -Wl,-O3,--lto-O3,-Bsymbolic-functions,--icf=safe,--gc-sections,--as-needed` (`SDK_VER=31` / `minApi: 31`)
 

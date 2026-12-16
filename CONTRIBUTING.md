@@ -22,7 +22,7 @@ Track the active pinned refs and audited patch counts across `build_turnip_8gen3
 
 | Variant (`VARIANT`) | Artifact Prefix | Base Mesa Ref | Min API / ISA | Audited Patch Count | PGO Profile (`PGO_MODE=use`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `standard` (A6xx/A7xx) | `Turnip-Peanuts-A6xx-A7xx` | `2648b2059f` (Turnip `27.0.0-R2`) | API 31 / `armv8.2-a+fp16+dotprod` | **99** | `pgo/turnip-a6xx-a7xx.profdata.zst` (present) |
+| `standard` (A6xx/A7xx) | `Turnip-Peanuts-A6xx-A7xx` | `2648b2059f` (Turnip `27.0.0-R2`) | API 31 / `armv8.2-a+fp16+dotprod` | **120** | `pgo/turnip-a6xx-a7xx.profdata.zst` (present) |
 | `gen8` (A8xx) | `Turnip-Peanuts-A8xx-Gen8` | `b6d490eaa1` (Mesa `27.0.0-devel`) | API 34 / `armv8.6-a+fp16+dotprod` (no SVE) | **17** | `pgo/turnip-gen8.profdata[.zst]` (**not yet present**) |
 
 ## 3. Commit & Patching Discipline
@@ -34,7 +34,7 @@ Track the active pinned refs and audited patch counts across `build_turnip_8gen3
    - `fix(build): ...`
    - `docs: ...` / `chore(mesa): ...`
 3. **Fail loudly on patch mismatch.** Every Python patch block in `build_turnip_8gen3.sh` must `assert` the expected anchor count (e.g., `assert s.count(old) == 1`) so CI stops immediately if upstream Mesa changes the context.
-4. **Keep patch counts synced in all three places.** Whenever you add or remove a patch in `build_turnip_8gen3.sh`, update the hardcoded counts (`99` / `17`) in:
+4. **Keep patch counts synced in all three places.** Whenever you add or remove a patch in `build_turnip_8gen3.sh`, update the hardcoded counts (`120` / `17`) in:
    - `build_turnip_8gen3.sh` (`CHERRY_NOTE`, embedded in `meta.json`)
    - `README.md`
    - `.github/workflows/build_turnip_8gen3.yml` (release-notes generator)
