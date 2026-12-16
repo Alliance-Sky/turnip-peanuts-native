@@ -939,12 +939,11 @@ A8XX_IB_CACHE_PATCH
     CHERRY_NOTE=" Gen8 (upstream Mesa 27.0.0-devel: Adreno 810/812/825/829/830/831/840) +KGSL pwr-constraint."
   fi
 else
-  # Verify upstream KGSL syncobj merge fix (MR 44838) is present
-  grep -q "kgsl_syncobj_merge(struct tu_device \*device" src/freedreno/vulkan/tu_knl_kgsl.cc \
-    || { echo "ERROR: Mesa ref ${MESA_REF} lacks upstream kgsl_syncobj_merge fix (MR 44838)"; exit 1; }
-
   # Cherry-pick verified upstream perf & occlusion-query commits onto 2648b2059f
   if [ "$(git rev-parse --short=10 HEAD)" = "2648b2059f" ]; then
+    # Verify upstream KGSL syncobj merge fix (MR 44838) is present
+    grep -q "kgsl_syncobj_merge(struct tu_device \*device" src/freedreno/vulkan/tu_knl_kgsl.cc \
+      || { echo "ERROR: Mesa ref ${MESA_REF} lacks upstream kgsl_syncobj_merge fix (MR 44838)"; exit 1; }
     CHERRY_PICKS=(
       88b01a7c  # tu: Dirty shader consts on set bind only if shaders use set base addrs
       5de9701e  # tu: Don't load dynamic descriptor offsets for the empty FS
@@ -1627,6 +1626,12 @@ new_ug = """#ifdef HAS_FREEDRENO
 p_ug.write_text(s_ug[:m_ug.start()] + new_ug + s_ug[m_ug.end():], encoding="utf-8")
 print("Patched u_gralloc_fallback.c: always-on UBWC detection with numInts >= 2 guard")
 
+PY
+
+if [ "$(git rev-parse --short=10 HEAD)" = "2648b2059f" ]; then
+python3 - <<'PY'
+from pathlib import Path
+
 # 3e. ARMSX2 6c6e8bc1b6: allocate uncached host-visible memory as KGSL IOCOHERENT cached-coherent
 #     on Adreno 722 (0x43020100) and Adreno 8xx under KGSL (matches Qualcomm stock driver).
 p_td2 = Path("src/freedreno/vulkan/tu_device.cc")
@@ -1641,7 +1646,6 @@ new_cc = (
 assert s_td2.count(old_cc) == 1, "tu_device.cc override_uncached_as_cache_coherent anchor mismatch"
 p_td2.write_text(s_td2.replace(old_cc, new_cc, 1), encoding="utf-8")
 print("Patched tu_device.cc: KGSL IOCOHERENT cached-coherent memory for A722 & A8xx (ARMSX2 6c6e8bc1b6)")
-
 PY
 
 # 3f. ARMSX2 5f28b1d723: keep grown command-stream BOs across tu_cs_reset() (auto-freed after 128 recordings)
@@ -2025,6 +2029,7 @@ index f772d43..5bf6727 100644
        COPY_ARRAY(INPUT_ATTACHMENT_MAP, ial.color_map,
                   MESA_VK_MAX_COLOR_ATTACHMENTS);
 ARMSX2_DYN_COPY_PATCH
+fi
 
 # 4. NDK r29 compatibility fixes
 sed -i 's/typedef const native_handle_t\* buffer_handle_t;/typedef void\* buffer_handle_t;/g' include/android_stub/cutils/native_handle.h || true
