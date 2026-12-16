@@ -1070,6 +1070,18 @@ else
       # Additional 2 audited upstream tu perf & LRZ correctness cherry-picks
       a1715ff7 # tu: Skip dynamic descriptor copies on purely static binds
       cc358607 # tu/lrz: Disable LRZ write when FS reads input attachments
+      # Additional 11 audited NIR when() prereqs + BFE/shift perf cherry-picks
+      ec317022   # nir/search: allow overwriting the components of replacement expressions
+      5781cbb2   # nir/algebraic: use type_size/type_has_size helpers
+      89a115a7   # nir/search: rename conditions to condition flags
+      a8cbbb84   # nir/search: add more fields to nir_search_state
+      353db483   # nir/algebraic: don't redefine variable_cond array
+      1b09d639   # nir/search: add when() transform conditions
+      92c4f960   # nir/algebraic: Fix a syntax error with Python < 3.12
+      3ee26bfc   # nir/search: try transform condition for commutative variants
+      73d0af6d0b # nir/opt_algebraic: create ubfe from ishr and iand
+      9dd0088eae # nir/opt_algebraic: convert bfe to single shift if possible
+      a9840eb282 # nir/opt_algebraic: combine more shifts followed by bfe into bfe
     )
     for sha in "${CHERRY_PICKS[@]}"; do
       echo "Cherry-picking ${sha}..."
@@ -1588,7 +1600,7 @@ assert s_at.count(old_at) == 1, "tu_autotune.cc gmem_bandwidth anchor mismatch"
 p_at.write_text(s_at.replace(old_at, new_at, 1), encoding="utf-8")
 print("Patched: Droid-Deck autotune_bandwidth (11 -> 10)")
 PY
-    CHERRY_NOTE=" +122 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
+    CHERRY_NOTE=" +133 audited tu/ir3/a6xx/a7xx perf/stability patches +KGSL pwr-constraint."
   else
     CHERRY_NOTE=" +KGSL pwr-constraint."
   fi
