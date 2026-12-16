@@ -3,7 +3,7 @@ set -euo pipefail
 
 MESA_REF="${MESA_REF:-2648b2059f}" # Turnip 27.0.0-R2 (known clean on Adreno 7xx in Peanuts KnownDrivers.java)
 GEN8_MESA_REF="${GEN8_MESA_REF:-b6d490eaa1}" # Upstream Mesa 27.0.0-devel (native Adreno 810/812/825/829/830/831/840)
-NDK_VER="${NDK_VER:-android-ndk-r29}"
+NDK_VER="${NDK_VER:-android-ndk-r28c}"
 VARIANT="${VARIANT:-standard}" # standard (Adreno 6xx/7xx) | gen8 (Adreno 810/812/825/829/830/831/840 via upstream Mesa 27)
 PGO_MODE="${PGO_MODE:-none}"   # none | generate (instrumented training build) | use (PGO-optimized build)
 PGO_PROFILE="${PGO_PROFILE:-}" # path to .profdata or .profdata.zst when PGO_MODE=use
@@ -2040,8 +2040,8 @@ sed -i -E 's/([a-z_]+)->handle->/((const native_handle_t *)\1->handle)->/g' src/
 #    Strict IEEE FP preserved (no -ffast-math) for Peanuts Native shader/depth accuracy.
 PGO_C_FLAGS=""
 PGO_L_FLAGS=""
-LTO_C_FLAG="'-flto=full', "
-LTO_L_ARGS="'-flto=full', '-Wl,-O3,--lto-O3,-Bsymbolic-functions,--icf=safe,--gc-sections,--as-needed'"
+LTO_C_FLAG=""
+LTO_L_ARGS="'-Wl,-Bsymbolic-functions,--gc-sections,--as-needed'"
 PGO_DESC=""
 if [ "${PGO_MODE}" = "generate" ]; then
   PGO_C_FLAGS="'-fprofile-generate', '-mllvm', '-vp-counters-per-site=8', "
@@ -2104,8 +2104,8 @@ strip = '${NDK_BIN}/llvm-strip'
 pkg-config = ['env', 'PKG_CONFIG_LIBDIR=${NDK_BIN}/pkg-config', '/usr/bin/pkg-config']
 
 [built-in options]
-c_args = ['-D__ANDROID__', '-O3', '-march=${TARGET_MARCH}', '-mtune=${TARGET_MTUNE}', '-fno-plt', '-fno-semantic-interposition', '-fomit-frame-pointer', '-fno-math-errno', '-fno-trapping-math', '-ffunction-sections', '-fdata-sections', ${LTO_C_FLAG}${PGO_C_FLAGS}'-Wno-error', '-Wno-deprecated-declarations', '-Wno-incompatible-pointer-types-discards-qualifiers', '-Wno-incompatible-pointer-types']
-cpp_args = ['-D__ANDROID__', '-O3', '-march=${TARGET_MARCH}', '-mtune=${TARGET_MTUNE}', '-fno-plt', '-fno-semantic-interposition', '-fomit-frame-pointer', '-fno-math-errno', '-fno-trapping-math', '-fno-rtti', '-fvisibility-inlines-hidden', '-ffunction-sections', '-fdata-sections', ${LTO_C_FLAG}${PGO_C_FLAGS}'-Wno-error', '-Wno-deprecated-declarations', '-Wno-incompatible-pointer-types-discards-qualifiers', '-Wno-incompatible-pointer-types']
+c_args = ['-D__ANDROID__', '-O2', '-march=${TARGET_MARCH}', '-fno-plt', '-fno-semantic-interposition', '-fomit-frame-pointer', '-ffunction-sections', '-fdata-sections', ${LTO_C_FLAG}${PGO_C_FLAGS}'-Wno-error', '-Wno-deprecated-declarations', '-Wno-incompatible-pointer-types-discards-qualifiers', '-Wno-incompatible-pointer-types']
+cpp_args = ['-D__ANDROID__', '-O2', '-march=${TARGET_MARCH}', '-fno-plt', '-fno-semantic-interposition', '-fomit-frame-pointer', '-fno-rtti', '-fvisibility-inlines-hidden', '-ffunction-sections', '-fdata-sections', ${LTO_C_FLAG}${PGO_C_FLAGS}'-Wno-error', '-Wno-deprecated-declarations', '-Wno-incompatible-pointer-types-discards-qualifiers', '-Wno-incompatible-pointer-types']
 c_link_args = [${PGO_L_FLAGS}${LTO_L_ARGS}]
 cpp_link_args = [${PGO_L_FLAGS}${LTO_L_ARGS}]
 
