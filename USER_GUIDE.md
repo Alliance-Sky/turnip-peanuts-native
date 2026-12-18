@@ -26,6 +26,7 @@ Download the ZIP matching your Snapdragon / Adreno GPU from the [Releases](https
 - **Small-GMEM GPUs (Adreno 710 / 720 / 722 and Adreno 810 / 812 / 829):** These GPUs default to `sysmem` automatically to prevent GMEM flicker and binning stalls. If you want to test GMEM in a specific game, add `TU_DEBUG=gmem` under **Game settings → Extra environment**.
 - **Low-end Adreno 6xx (e.g., Adreno 619):** Switch **Game settings → Upscaler** from `SGSR 1` to `Bilinear` or `Nearest neighbor`. If a game is still GPU-bound, try `DM_VK_CHUNK_PASS=0`, `DM_VK_CHUNK=600`, or `DM_VK_OCCLUSION=0` in **Extra environment**.
 - **Frame rate cap & pacing:** On mid-range GPUs (such as Adreno 710) in heavy 3D games, keep the **Frame rate cap at 30 fps** rather than 60 fps for smoother frame pacing.
+- **Adreno 7xx divergent UBO fix (`TU_UBO_SUBVEC4_LDC`):** Enabled by default on Adreno 7xx fragment shaders to prevent white 8-row staircase artifacts (e.g., hair edges in Pokémon Scarlet/Violet). Add `TU_UBO_SUBVEC4_LDC=0` under **Extra environment** only if you want to A/B test or disable it.
 - **Keep file-backed memory enabled on 6–8 GB phones:** Do not disable `DM_MEM_FILEBACK` on 8 GB or smaller RAM devices, or Android's low-memory killer may terminate the game (`SIGKILL`).
 
 ## 4. Troubleshooting Checklist

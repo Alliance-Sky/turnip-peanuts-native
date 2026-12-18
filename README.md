@@ -16,7 +16,7 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
   * **GPUs:** Snapdragon 8 Elite (Adreno 830/831), 8 Elite Gen 5 (840), 8s Gen 4 (825), 7s Gen 3 / 7s Gen 4 / 6 Gen 4 (810/812), Adreno 829
 
-  * **Base:** Upstream Mesa `27.0.0-devel` (`b6d490eaa1`, native Adreno 8xx support) + 24 audited `tu`/`kgsl`/`a8xx`/`ir3` patches + Peanuts Native tunings
+  * **Base:** Upstream Mesa `27.0.0-devel` (`b6d490eaa1`, native Adreno 8xx support) + 23 audited `tu`/`kgsl`/`a8xx`/`ir3` patches + Peanuts Native tunings
 
   * **Flags:** `-O3 -march=armv8.6-a+fp16+dotprod -mtune=cortex-x4 -fno-plt -fno-math-errno -fno-trapping-math -fno-rtti -flto=full -Wl,-O3,--lto-O3,-Bsymbolic-functions,--icf=safe,--gc-sections,--as-needed` (`SDK_VER=34` / `minApi: 34`, no SVE/SVE2)
 
@@ -28,9 +28,16 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
 * **Small-GMEM sysmem default:** Defaults to `sysmem` (`disable_gmem = True`) on **Adreno 710 / 720 / 722** and **Adreno 810 / 812 / 829** to fix GMEM flicker and binning stalls (overridable per-game with `TU_DEBUG=gmem`)
 
+* **Adreno 7xx divergent UBO fix (`TU_UBO_SUBVEC4_LDC`):** Widens indirect sub-vec4 fragment-shader UBO loads to vec4 `ldc.offset0.4` on Adreno 7xx (default on; set `TU_UBO_SUBVEC4_LDC=0` to disable) to prevent 8-row staircase corruption
+
 * **Vulkan-only KGSL Meson strip:** `-Dbuildtype=release -Db_ndebug=true -Dstrip=true -Dvulkan-drivers=freedreno -Dfreedreno-kmds=kgsl`, with GL/GLES/EGL/GLX/GBM/LLVM/Perfetto/gpuvis/xmlconfig/libunwind/valgrind/tests disabled; strict IEEE FP preserved
 
 * **Verification & Packaging:** Checks `HMI` (Android Vulkan HAL) export, `DT_NEEDED` deps, and `meta.json` before creating flat Adrenotools ZIPs
+
+## Latest Release (`P1-Fix`)
+
+* **Reverted `TU_IR3_SCHED_LOWER_LIVE` (`3c3c4a3`):** Removed the custom `ir3_sched` `live_effect()` tie-breaker from both `standard` and `gen8` builds after A/B logs confirmed a ~3× GPU busy regression on Adreno 650 (*Trails in the Sky 1st Chapter*).
+* **Adreno 7xx divergent UBO fix (`TU_UBO_SUBVEC4_LDC`):** Kept active on Adreno 7xx fragment shaders with verified clean performance.
 
 ## Usage
 
