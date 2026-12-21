@@ -1,6 +1,6 @@
 # Turnip Peanuts Native — Maintainer & Contributor Guidelines
 
-Verified guardrails for maintaining `build_turnip_8gen3.sh`, `.github/workflows/build_turnip_8gen3.yml`, `README.md`, and `pgo/` in `Alliance-Sky/turnip-peanuts-native` without introducing regressions across Adreno A6xx, A7xx, and A8xx (Gen 8) builds.
+Verified guardrails for maintaining `build_turnip_8gen3.sh`, `.github/workflows/build_turnip_8gen3.yml`, `README.md`, and `pgo/` in `Alliance-Sky/turnip-peanuts-build` without introducing regressions across Adreno A6xx, A7xx, and A8xx (Gen 8) builds.
 
 ## 1. Hard Invariants (Do Not Break)
 
@@ -19,7 +19,7 @@ Every commit must preserve these verified invariants from the live build pipelin
 
 ## 2. Current Verified Baselines
 
-Track the active pinned refs and audited patch counts across `build_turnip_8gen3.sh` (`CHERRY_NOTE`), `.github/workflows/build_turnip_8gen3.yml`, and `README.md`:
+Track the active pinned refs in `build_turnip_8gen3.sh` and `.github/workflows/build_turnip_8gen3.yml`, and keep audited patch counts synced in `README.md` and `CONTRIBUTING.md`:
 
 | Variant (`VARIANT`) | Artifact Prefix | Base Mesa Ref | Min API / ISA | Audited Patch Count | PGO Profile (`PGO_MODE=use`) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -35,10 +35,9 @@ Track the active pinned refs and audited patch counts across `build_turnip_8gen3
    - `fix(build): ...`
    - `docs: ...` / `chore(mesa): ...`
 3. **Fail loudly on patch mismatch.** Every Python patch block in `build_turnip_8gen3.sh` must `assert` the expected anchor count (e.g., `assert s.count(old) == 1`) so CI stops immediately if upstream Mesa changes the context.
-4. **Keep patch counts synced in all three places.** Whenever you add or remove a patch in `build_turnip_8gen3.sh`, update the hardcoded counts (`137` / `23`) in:
-   - `build_turnip_8gen3.sh` (`CHERRY_NOTE`, embedded in `meta.json`)
+4. **Keep patch counts synced in docs.** Whenever you add or remove a patch in `build_turnip_8gen3.sh`, update the hardcoded counts (`137` / `23`) in:
    - `README.md`
-   - `.github/workflows/build_turnip_8gen3.yml` (release-notes generator)
+   - `CONTRIBUTING.md` (and sync docs to `Alliance-Sky/turnip-peanuts-native` on release)
 5. **No speculative flags.** Do not add unverified Vulkan extensions, UBWC bits, compiler flags (`-ffast-math`, SVE), or `FD_DEV_FEATURES` overrides without hardware verification on the target GPU family.
 
 ## 4. Safe CI Testing vs. Public Releases
@@ -94,7 +93,7 @@ Always inspect a Peanuts runtime log before reverting a driver commit:
 
 If a release has a confirmed driver regression:
 1. Revert only the offending commit (`git revert <bad-sha>`).
-2. Update any affected patch count in `build_turnip_8gen3.sh` (`CHERRY_NOTE`), `README.md`, and `.github/workflows/build_turnip_8gen3.yml`.
+2. Update any affected patch count in `README.md` and `CONTRIBUTING.md`.
 3. Push to `main` and dispatch `build_turnip_8gen3.yml` immediately.
 4. Record the root cause in Section 1 of this file before attempting a second fix.
 

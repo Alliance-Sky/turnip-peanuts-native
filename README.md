@@ -41,11 +41,9 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
 ## Usage
 
-1. Go to **Actions → Build Turnip (Peanuts Native) → Run workflow**.
+1. Download the matching `.zip` for your GPU from the [Releases](https://github.com/Alliance-Sky/turnip-peanuts-native/releases) page (do **not** extract it).
 
-2. Download the matching `.zip` for your GPU from the GitHub Release (or workflow artifact).
-
-3. In **Peanuts Native**: **Settings → GPU driver → Install… → Pick a zip…** and select the downloaded `.zip`.
+2. In **Peanuts Native**: **Settings → GPU driver → Install… → Pick a zip…** and select the downloaded `.zip`.
 
 ## Peanuts Native Tips & Troubleshooting
 
@@ -68,7 +66,7 @@ Automated Adrenotools Turnip Vulkan driver builds tuned and tested primarily for
 
 * **Mesa / Freedreno / Turnip Developers** — Upstream Turnip Vulkan driver (`tu`, `ir3`, `nir`, `kgsl`)
 
-* [whitebelyash](https://www.google.com/search?q=https%3A%2F%2Fgithub.com%2Fwhitebelyash%2Fmesa-unified) — `u_gralloc` UBWC detection fix & prior Adreno 8xx (`turnip/gen8`) bringup
+* [whitebelyash](https://github.com/whitebelyash/mesa-unified) — `u_gralloc` UBWC detection fix & prior Adreno 8xx (`turnip/gen8`) bringup
 
 * **Peanuts Native** — Emulator & custom Vulkan driver integration (`DriverZip`, `DM_VK_GPU_FLOOR`, UBWC auto-hint)
 
